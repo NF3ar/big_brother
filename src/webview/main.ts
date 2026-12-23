@@ -6,6 +6,7 @@ import { PAGE } from "./page";
 import { toMermaid } from "../core/mermaid";
 import { PanZoom } from "./panZoom";
 import type { Scope, View, ViewLevel, ViewNode } from "../core/view";
+import { lightUp } from "./lightUp";
 import { viewKey } from "./viewKey";
 import { PlanList } from "./planList";
 import { PatternList } from "./patternList";
@@ -58,6 +59,7 @@ let drawn: RenderMessage | undefined;
 let drawing = false;
 let renders = 0;
 let onScreen: View | undefined;
+let selectedKey: string | undefined;
 
 async function draw(): Promise<void> {
   if (drawing) return;
@@ -71,6 +73,7 @@ async function draw(): Promise<void> {
       if (!onScreen || viewKey(onScreen) !== viewKey(done.view)) panZoom.fit();
       else panZoom.contentChanged();
       onScreen = done.view;
+      lightUpSelected();
       showMessage(done.notice);
     } catch (error) {
       showMessage(`Could not draw the diagram: ${error instanceof Error ? error.message : String(error)}`, true);
@@ -135,7 +138,14 @@ function showTrail(scope: Scope | undefined): void {
   element("trail-steps").replaceChildren(...steps.flatMap((s, i) => (i ? [document.createTextNode(" / "), s] : [s])));
 }
 
+function lightUpSelected(): void {
+  const index = onScreen?.nodes.findIndex((n) => n.key === selectedKey) ?? -1;
+  lightUp(diagram, index === -1 ? undefined : `n${index}`);
+}
+
 function selectNode(node: ViewNode | undefined): void {
+  selectedKey = node?.key;
+  lightUpSelected();
   graph.select(node?.key);
   selection.hidden = true;
   if (!node) return;

@@ -28,6 +28,7 @@ It works with any agent, and with your own edits, because it only watches files.
 ## Features
 
 - **Two views.** A Mermaid diagram, and a force-directed graph you can drag around.
+- **Follow the arrows.** Click a box to light it up, together with the arrows that start from it.
 - **Look inside.** Double-click a folder to see its files, then a file to see its classes and functions. **Show methods** goes one level deeper. Double-click a class, function or method to open its code.
 - **Real connections.** Imports, inheritance, calls, object creation, events, and HTTP requests matched to the route that handles them, also between TypeScript and Python.
 - **Design patterns.** Finds Singleton, Adapter, Factory, Observer/Event, Repository, Dependency Injection and Layered, each with its evidence and a confidence level.
@@ -45,14 +46,14 @@ HTTP routes are read from Express, FastAPI, Flask, Django and Django REST framew
 
 You need [VS Code](https://code.visualstudio.com/) 1.100 or later and git. Big Brother is not on the VS Code Marketplace, so you install it from a file.
 
-1. Get `big-brother-0.2.0.vsix`: download it from this repository's **Releases** page, or [build it yourself](#build-the-installable-file).
+1. Get the latest `big-brother-<version>.vsix`: download it from this repository's **Releases** page, or [build it yourself](#build-the-installable-file).
 2. In VS Code, open the Command Palette (**Cmd+Shift+P** on macOS, **Ctrl+Shift+P** on Windows and Linux) and run **Extensions: Install from VSIX...**
 3. Choose the file you downloaded.
 
 Or install it from a terminal:
 
 ```sh
-code --install-extension big-brother-0.2.0.vsix
+code --install-extension big-brother-<version>.vsix
 ```
 
 To update, install the newer file the same way. To remove it, find **Big Brother** in the Extensions view and choose **Uninstall**.
@@ -107,7 +108,7 @@ To try your changes, open this folder in VS Code and press **F5**. A second wind
 npm run package
 ```
 
-This creates `big-brother-0.2.0.vsix` in this folder.
+This creates `big-brother-<version>.vsix` in this folder.
 
 ### Commands and folders
 

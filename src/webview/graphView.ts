@@ -39,7 +39,7 @@ export class GraphView {
   private readonly simulation: Simulation<GraphNode, GraphLink>;
   private readonly context: CanvasRenderingContext2D;
   private readonly reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  private colors = { text: "", line: "", node: "", background: "", font: "" };
+  private colors = { text: "", line: "", node: "", background: "", font: "", lit: "" };
   private x = 0;
   private y = 0;
   private scale = 1;
@@ -126,6 +126,7 @@ export class GraphView {
       node: get("--vscode-descriptionForeground", "#888"),
       background: get("--vscode-editor-background", "#000"),
       font: get("--vscode-font-family", "sans-serif"),
+      lit: get("--lit", "#ffc83d"),
     };
     this.changed();
   }
@@ -359,10 +360,13 @@ export class GraphView {
       const { source, target, view } = link;
       const active = focus !== undefined && (source === focus || target === focus);
       const outside = focus !== undefined || !(inFocus(source) && inFocus(target));
-      c.globalAlpha = active ? 1 : outside ? 0.08 : view.status === "unchanged" && !view.isPlanned ? 0.35 : 0.9;
-      c.strokeStyle = c.fillStyle = colorOf(view, colors.line);
-      c.lineWidth = active || view.status !== "unchanged" ? 1.8 : 1;
+      const isLit = source.view.key === this.selectedKey;
+      c.globalAlpha = active || isLit ? 1 : outside ? 0.08 : view.status === "unchanged" && !view.isPlanned ? 0.35 : 0.9;
+      c.strokeStyle = c.fillStyle = colorOf(view, isLit ? colors.lit : colors.line);
+      c.lineWidth = isLit ? 3 : active || view.status !== "unchanged" ? 1.8 : 1;
+      if (isLit) this.glow(8);
       this.drawArrow(link);
+      this.glow(0);
       if (active) {
         c.font = `9px ${colors.font}`;
         const other = source === focus ? target : source;
@@ -381,15 +385,19 @@ export class GraphView {
         c.lineWidth = 1.5;
         c.stroke();
       } else c.fill();
-      const isOutlined = n === focus || n.view.key === this.selectedKey;
+      const isSelected = n.view.key === this.selectedKey;
+      const isOutlined = n === focus || isSelected;
+      if (isSelected) c.globalAlpha = 1;
       if (status === "deleted" || n.view.plan || isOutlined) {
-        c.strokeStyle = isOutlined ? colors.text : n.view.plan ? PLAN_STYLE.line : STATUS_STYLE.deleted.line;
-        c.lineWidth = 1.5;
+        c.strokeStyle = isSelected ? colors.lit : isOutlined ? colors.text : n.view.plan ? PLAN_STYLE.line : STATUS_STYLE.deleted.line;
+        c.lineWidth = isSelected ? 3 : 1.5;
+        if (isSelected) this.glow(14);
         c.setLineDash(status === "deleted" || n.view.plan ? [4, 3] : []);
         c.beginPath();
         c.arc(n.x!, n.y!, n.radius + 3.5, 0, 2 * Math.PI);
         c.stroke();
         c.setLineDash([]);
+        this.glow(0);
       }
     }
     c.font = `12px ${colors.font}`;
@@ -405,6 +413,11 @@ export class GraphView {
     }
     c.globalAlpha = 1;
     this.drawConnecting();
+  }
+
+  private glow(size: number): void {
+    this.context.shadowColor = this.colors.lit;
+    this.context.shadowBlur = size * devicePixelRatio;
   }
 
   private drawConnecting(): void {

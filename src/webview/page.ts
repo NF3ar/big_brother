@@ -71,7 +71,16 @@ export const PAGE = `
   #viewport.dragging { cursor: grabbing; }
   #diagram { width: max-content; transform-origin: 0 0; }
   #diagram svg { display: block; user-select: none; }
+  body { --lit: #ffc83d; }
+  body.vscode-light, body.vscode-high-contrast-light { --lit: #b35900; }
   #diagram g.node { cursor: pointer; }
+  #diagram .lit { opacity: 1 !important; }
+  #diagram g.node.lit { filter: drop-shadow(0 0 7px var(--lit)); }
+  #diagram g.node.lit rect { stroke: var(--lit) !important; stroke-width: 3px !important; }
+  #diagram g.edge.lit { stroke: var(--lit); filter: drop-shadow(0 0 3px var(--lit)); }
+  #diagram g.edge.lit path:not(.marker) { stroke-width: 3.5px !important; }
+  #diagram g.edge.lit:not(:has(path[stroke]:not(.marker))) .marker { fill: var(--lit); }
+  #diagram g.edgeLabel.lit rect { stroke: var(--lit); stroke-width: 2px; }
   #diagram svg rect { rx: 0; ry: 0; }
 </style>
 <header>
