@@ -1,0 +1,60 @@
+{
+  "name": "big-brother",
+  "displayName": "Big Brother",
+  "description": "Live architecture diagram of your project, colored by what changed since the last commit.",
+  "version": "0.1.0",
+  "publisher": "big-brother-local",
+  "private": true,
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Visualization"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Big Brother runs git inside the workspace."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "bigBrother.open",
+        "title": "Open Architecture",
+        "category": "Big Brother"
+      },
+      {
+        "command": "bigBrother.refresh",
+        "title": "Refresh",
+        "category": "Big Brother"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test src/test/*.test.ts",
+    "check": "npm run typecheck && npm test && npm run build -- --production",
+    "package": "npm run build -- --production && npx --yes @vscode/vsce@3.2.2 package --no-dependencies --allow-missing-repository --skip-license"
+  },
+  "devDependencies": {
+    "@types/d3-force": "^3.0.10",
+    "@types/jsdom": "^21.1.7",
+    "@types/node": "^20.19.43",
+    "@types/vscode": "^1.100.0",
+    "d3-force": "^3.0.1",
+    "esbuild": "^0.28.2",
+    "jsdom": "^26.1.0",
+    "mermaid": "^13.0.0",
+    "tree-sitter-python": "^0.25.0",
+    "tsx": "^4.23.16",
+    "typescript": "5.9",
+    "web-tree-sitter": "^0.27.3",
+    "yaml": "^2.9.1"
+  }
+}

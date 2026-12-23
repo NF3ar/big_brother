@@ -1,0 +1,102 @@
+import { PLAN_STYLE, STATUS_STYLE } from "../core/mermaid";
+
+const swatch = (status: keyof typeof STATUS_STYLE, label: string) =>
+  `<span class="legend"><i style="background:${STATUS_STYLE[status].fill}"></i>${label} (${STATUS_STYLE[status].marker}) <b id="${status}">0</b></span>`;
+
+export const PAGE = `
+<style>
+  html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
+  body { display: flex; flex-direction: column; color: var(--vscode-foreground); font: var(--vscode-font-size) var(--vscode-font-family); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 12px; border-bottom: 1px solid var(--vscode-panel-border, #8884); }
+  button, select { font: inherit; padding: 3px 8px; border-radius: 0; border: 1px solid var(--vscode-dropdown-border, transparent);
+    color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); }
+  button:focus-visible, select:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+  .legend { display: inline-flex; align-items: center; gap: 5px; }
+  button[aria-pressed="true"] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+  .switch { display: inline-flex; }
+  .legend i { width: 11px; height: 11px; }
+  #message { padding: 6px 12px; background: var(--vscode-inputValidation-infoBackground); }
+  #message.error { background: var(--vscode-inputValidation-errorBackground); }
+  #message[hidden] { display: none; }
+  [data-style="graph"] #viewport, [data-style="diagram"] #graph { display: none; }
+  #graph { flex: 1; min-height: 0; width: 0; height: 100%; touch-action: none; }
+  #viewport { flex: 1; min-height: 0; overflow: hidden; cursor: grab; touch-action: none; }
+  #trail { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 5px 12px; border-bottom: 1px solid var(--vscode-panel-border, #8884); }
+  #trail-options { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  #trail[hidden], #level-label[hidden], #methods-label[hidden] { display: none; }
+  #trail [aria-current] { color: inherit; font-weight: 600; }
+  #trail input { vertical-align: -2px; margin: 0 4px 0 0; }
+  main { flex: 1; min-height: 0; display: flex; position: relative; }
+  #selection, #module-form { position: absolute; padding: 10px; background: var(--vscode-editorWidget-background);
+    border: 1px solid var(--vscode-editorWidget-border, #8888); }
+  #selection { left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  #selection[hidden], #module-form[hidden] { display: none; }
+  #module-form { width: 250px; display: grid; gap: 8px; }
+  #module-form label { display: grid; gap: 3px; }
+  input { font: inherit; padding: 4px 6px; color: var(--vscode-input-foreground); background: var(--vscode-input-background);
+    border: 1px solid var(--vscode-input-border, #8888); }
+  input:focus { outline: 1px solid var(--vscode-focusBorder); }
+  #viewport, #graph { min-width: 0; }
+  #side { width: 270px; flex: none; overflow-y: auto; box-sizing: border-box; padding: 0 0 12px;
+    border-left: 1px solid var(--vscode-panel-border, #8884); }
+  #side[hidden] { display: none; }
+  #side h2 { margin: 12px 12px 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
+  #side p { margin: 12px; color: var(--vscode-descriptionForeground); }
+  .pattern, .link { background: none; border: none; color: inherit; text-align: left; cursor: pointer; }
+  .pattern { display: flex; gap: 8px; width: 100%; padding: 4px 12px; }
+  .pattern:hover { background: var(--vscode-list-hoverBackground) !important; }
+  .pattern[aria-pressed="true"] { background: var(--vscode-list-activeSelectionBackground) !important; color: var(--vscode-list-activeSelectionForeground) !important; }
+  .pattern span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .columns { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; font-weight: 600; padding: 8px 12px; background: var(--vscode-editor-background);
+    border-bottom: 1px solid var(--vscode-panel-border, #8884); }
+  .info { width: 15px; height: 15px; padding: 0; border: 1px solid currentColor; border-radius: 50%; background: none;
+    color: var(--vscode-descriptionForeground); font: italic 600 10px/1 Georgia, serif; vertical-align: 1px; cursor: help; }
+  .tooltip { display: none; position: absolute; top: calc(100% - 4px); right: 12px; left: 12px; padding: 6px 8px; font-weight: normal;
+    color: var(--vscode-editorHoverWidget-foreground); background: var(--vscode-editorHoverWidget-background);
+    border: 1px solid var(--vscode-editorHoverWidget-border, #8888); }
+  .columns:has(.info:hover, .info:focus-visible) .tooltip { display: block; }
+  .confidence.medium { opacity: 0.8; }
+  .confidence.low { opacity: 0.6; font-style: italic; }
+  .status { padding: 0 4px; color: #fff; }
+  .status.plan { background: ${PLAN_STYLE.fill}; }
+  .error-text { color: var(--vscode-errorForeground); }
+  .actions { display: flex; flex-wrap: wrap; gap: 5px; }
+  .actions button { padding: 2px 7px; }
+  .details { margin: 2px 12px 8px; padding-left: 10px; border-left: 2px solid var(--vscode-focusBorder); }
+  .details div { margin: 4px 0; overflow-wrap: anywhere; }
+  .details small { color: var(--vscode-descriptionForeground); }
+  .link { display: inline; padding: 0; font-size: smaller; color: var(--vscode-textLink-foreground); overflow-wrap: anywhere; }
+  #trail .link { font-size: inherit; }
+  .link:hover { text-decoration: underline; }
+  #viewport.dragging { cursor: grabbing; }
+  #diagram { width: max-content; transform-origin: 0 0; }
+  #diagram svg { display: block; user-select: none; }
+  #diagram g.node { cursor: pointer; }
+  #diagram svg rect { rx: 0; ry: 0; }
+</style>
+<header>
+  <span class="switch" role="group" aria-label="View">
+    <button id="show-diagram" type="button">Diagram</button><button id="show-graph" type="button">Graph</button>
+  </span>
+  <label id="level-label">Show <select id="level"><option value="folders">Folders</option><option value="files">Files</option></select></label>
+  <button id="fit" type="button">Fit</button>
+  <button id="new-module" type="button">New module</button>
+  <button id="toggle-side" type="button" aria-expanded="true" aria-controls="side">Plans <b id="plan-count">0</b>, Patterns <b id="pattern-count">0</b></button>
+  <span><b id="files">0</b> files</span>
+  ${swatch("added", "Added")}${swatch("modified", "Modified")}${swatch("deleted", "Deleted")}
+</header>
+<nav id="trail" aria-label="Location" hidden><span id="trail-steps"></span>
+  <span id="trail-options"><label id="methods-label"><input id="methods" type="checkbox"> Show methods</label>
+  <label><input id="outside" type="checkbox" checked> Show connections to the rest of the project</label></span></nav>
+<div id="message" role="status" hidden></div>
+<main>
+<div id="viewport"><div id="diagram"></div></div>
+<canvas id="graph" role="img" aria-label="Graph of the architecture. The Diagram view shows the same content as text."></canvas>
+<aside id="side"><section id="plans" aria-label="Plans"></section><section id="patterns" aria-label="Patterns"></section></aside>
+<div id="selection" hidden></div>
+<form id="module-form" hidden>
+  <label>Module name <input id="module-name" maxlength="80" autocomplete="off"></label>
+  <label>Folder <input id="module-path" maxlength="200" autocomplete="off" spellcheck="false"></label>
+  <div><button type="submit">Create and describe</button> <button id="module-cancel" type="button">Cancel</button></div>
+</form>
+</main>`;

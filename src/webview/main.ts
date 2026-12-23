@@ -1,0 +1,266 @@
+import mermaid from "mermaid";
+import { create, createButton } from "./dom";
+import { GraphView } from "./graphView";
+import { ModuleForm } from "./moduleForm";
+import { PAGE } from "./page";
+import { toMermaid } from "../core/mermaid";
+import { PanZoom } from "./panZoom";
+import type { Scope, View, ViewLevel, ViewNode } from "../core/view";
+import { viewKey } from "./viewKey";
+import { PlanList } from "./planList";
+import { PatternList } from "./patternList";
+import type { HostMessage, RenderMessage, WebviewMessage } from "./protocol";
+
+declare function acquireVsCodeApi(): { postMessage(message: WebviewMessage): void };
+
+const vscode = acquireVsCodeApi();
+document.body.insertAdjacentHTML("beforeend", PAGE);
+
+const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const diagram = element("diagram");
+const level = element<HTMLSelectElement>("level");
+const message = element("message");
+const selection = element("selection");
+const plans = new PlanList(element("plans"), (message) => vscode.postMessage(message));
+let place: { x: number; y: number } | undefined;
+const moduleForm = new ModuleForm(element<HTMLFormElement>("module-form"), (name, path) => {
+  if (place) graph.reserve(name, place.x, place.y);
+  vscode.postMessage({ type: "createModule", name, path });
+});
+const graph = new GraphView(element<HTMLCanvasElement>("graph"), {
+  selected: selectNode,
+  opened: openNode,
+  placed: (x, y) => {
+    showMessage(latest?.notice);
+    place = { x, y };
+    moduleForm.open(x, y);
+  },
+  connected: connect,
+});
+const panZoom = new PanZoom(element("viewport"), diagram, (x, y) => selectNode(diagramNodeAt(x, y)));
+element("viewport").addEventListener("dblclick", (e) => {
+  const node = diagramNodeAt(e.clientX, e.clientY);
+  if (node) openNode(node);
+});
+
+const patterns = new PatternList(element("patterns"), {
+  selected: () => {
+    drawn = undefined;
+    update();
+  },
+  openSource: (path, line, deleted) => vscode.postMessage({ type: "openSource", path, line, deleted }),
+});
+
+type Style = "diagram" | "graph";
+let style: Style = "diagram";
+let latest: RenderMessage | undefined;
+let drawn: RenderMessage | undefined;
+let drawing = false;
+let renders = 0;
+let onScreen: View | undefined;
+
+async function draw(): Promise<void> {
+  if (drawing) return;
+  drawing = true;
+  while (style === "diagram" && latest && latest !== drawn) {
+    const done = (drawn = latest);
+    try {
+      const { svg } = await mermaid.render(`architecture${renders++}`, toMermaid(done.view, patterns.focus));
+      diagram.innerHTML = svg;
+      sizeToViewBox();
+      if (!onScreen || viewKey(onScreen) !== viewKey(done.view)) panZoom.fit();
+      else panZoom.contentChanged();
+      onScreen = done.view;
+      showMessage(done.notice);
+    } catch (error) {
+      showMessage(`Could not draw the diagram: ${error instanceof Error ? error.message : String(error)}`, true);
+    }
+  }
+  drawing = false;
+}
+
+function update(): void {
+  if (!latest) return;
+  if (style === "diagram") void draw();
+  else {
+    graph.show(latest.view);
+    graph.highlight(patterns.focus);
+    showMessage(latest.notice);
+  }
+}
+
+function setStyle(next: Style): void {
+  style = next;
+  cancel();
+  selectNode(undefined);
+  document.body.dataset.style = next;
+  for (const s of ["diagram", "graph"] as const) {
+    element(`show-${s}`).setAttribute("aria-pressed", String(s === next));
+  }
+  update();
+}
+
+function diagramNodeAt(x: number, y: number): ViewNode | undefined {
+  const id = document.elementFromPoint(x, y)?.closest<SVGElement>("#diagram g.node")?.dataset.id;
+  return id === undefined ? undefined : onScreen?.nodes[Number(id.slice(1))];
+}
+
+function openNode(node: ViewNode): void {
+  if (node.opens) navigate(node.opens);
+  else if (node.source) openSource(node);
+}
+
+function navigate(scope: Scope | undefined): void {
+  vscode.postMessage({ type: "navigate", ...(scope && { scope }) });
+}
+
+function openSource({ source, status }: ViewNode): void {
+  if (source) vscode.postMessage({ type: "openSource", ...source, deleted: status === "deleted" });
+}
+
+function showTrail(scope: Scope | undefined): void {
+  element("trail").hidden = !scope;
+  element("level-label").hidden = scope !== undefined;
+  element("methods-label").hidden = scope?.kind !== "file";
+  if (!scope) return;
+  const steps = [createButton("link", "Project", () => navigate(undefined))];
+  const parts = scope.path.split("/");
+  parts.forEach((part, i) => {
+    const isLast = i === parts.length - 1;
+    const path = parts.slice(0, i + 1).join("/");
+    const step = createButton("link", part, () => navigate({ kind: isLast ? scope.kind : "folder", path }));
+    if (isLast) step.setAttribute("aria-current", "page");
+    steps.push(step);
+  });
+  element("trail-steps").replaceChildren(...steps.flatMap((s, i) => (i ? [document.createTextNode(" / "), s] : [s])));
+}
+
+function selectNode(node: ViewNode | undefined): void {
+  graph.select(node?.key);
+  selection.hidden = true;
+  if (!node) return;
+  if (node.plan) {
+    showSide(true);
+    plans.select(node.plan);
+  }
+  const { path, opens, source, status, plan } = node;
+  if (path === undefined) return;
+  selection.replaceChildren(create("b", "", node.key.includes("#") ? node.label : path));
+  const isDeleted = status === "deleted";
+  if (opens) selection.append(createButton("", "Look inside", () => navigate(opens)));
+  if (source) selection.append(createButton("", isDeleted ? "Open last committed version" : "Open code", () => openSource(node)));
+  if (!isDeleted) {
+    selection.append(createButton("", plan ? "Open the plan" : "Describe a change", () =>
+      vscode.postMessage(plan ? { type: "plan", action: "edit", slug: plan } : { type: "describeChange", path })));
+  }
+  selection.hidden = false;
+}
+
+function connect(from: ViewNode, to: ViewNode): void {
+  const pathOfNode = (node: ViewNode) => {
+    const p = latest?.view.plans.find((x) => x.slug === node.plan);
+    return node.isPlanned && p && "plan" in p ? p.plan.path : node.path ?? "";
+  };
+  const fromOwns = from.plan !== undefined && (from.isPlanned || !to.isPlanned);
+  if (fromOwns) vscode.postMessage({ type: "connect", slug: from.plan!, direction: "to", path: pathOfNode(to) });
+  else if (to.plan) vscode.postMessage({ type: "connect", slug: to.plan, direction: "from", path: pathOfNode(from) });
+  else showMessage("Connect a planned module, or describe a change to one of these first.");
+}
+
+function showSide(visible: boolean): void {
+  element("side").hidden = !visible;
+  element("toggle-side").setAttribute("aria-expanded", String(visible));
+}
+
+function cancel(): void {
+  graph.cancel();
+  moduleForm.close();
+  showMessage(latest?.notice);
+}
+
+function sizeToViewBox(): void {
+  const svg = diagram.querySelector("svg");
+  if (!svg) return;
+  svg.style.maxWidth = "none";
+  svg.setAttribute("width", String(svg.viewBox.baseVal.width));
+  svg.setAttribute("height", String(svg.viewBox.baseVal.height));
+}
+
+function showMessage(text: string | undefined, isError = false): void {
+  message.hidden = text === undefined;
+  message.textContent = text ?? "";
+  message.classList.toggle("error", isError);
+}
+
+function configure(): void {
+  const { classList } = document.body;
+  const dark = classList.contains("vscode-dark") ||
+    (classList.contains("vscode-high-contrast") && !classList.contains("vscode-high-contrast-light"));
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: "strict",
+    suppressErrorRendering: true,
+    flowchart: { curve: "step" },
+    theme: dark ? "dark" : "default",
+    maxEdges: 10_000,
+    maxTextSize: 5_000_000,
+  });
+}
+
+window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
+  const data = event.data;
+  if (data.type === "error") return showMessage(data.message, true);
+  if (data.type === "selectPlan") {
+    selectNode(undefined);
+    showSide(true);
+    return plans.select(data.slug);
+  }
+  if (latest && viewKey(latest.view) !== viewKey(data.view)) selectNode(undefined);
+  showTrail(data.view.scope);
+  latest = data;
+  moduleForm.root = data.moduleRoot;
+  element("plan-count").textContent = String(data.view.plans.filter((p) => !("plan" in p) || p.plan.status !== "done").length);
+  plans.show(data.view.plans);
+  level.value = data.view.level;
+  element("files").textContent = String(data.counts.files);
+  for (const status of ["added", "modified", "deleted"] as const) {
+    element(status).textContent = String(data.counts[status]);
+  }
+  element("pattern-count").textContent = String(data.view.patterns.filter((p) => p.status !== "deleted").length);
+  patterns.show(data.view.patterns);
+  update();
+});
+level.addEventListener("change", () => vscode.postMessage({ type: "setLevel", level: level.value as ViewLevel }));
+const methods = element<HTMLInputElement>("methods");
+methods.addEventListener("change", () => vscode.postMessage({ type: "setMethods", shown: methods.checked }));
+const outside = element<HTMLInputElement>("outside");
+outside.addEventListener("change", () => vscode.postMessage({ type: "setOutside", hidden: !outside.checked }));
+element("fit").addEventListener("click", () => (style === "diagram" ? panZoom : graph).fit());
+element("toggle-side").addEventListener("click", () => showSide(element("side").hidden));
+element("new-module").addEventListener("click", () => {
+  cancel();
+  place = undefined;
+  if (style === "graph") {
+    graph.startPlacing();
+    showMessage("Click where the new module should go. Press Escape to cancel.");
+  } else moduleForm.open(12, 12);
+});
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") cancel();
+});
+element("show-diagram").addEventListener("click", () => setStyle("diagram"));
+element("show-graph").addEventListener("click", () => setStyle("graph"));
+
+let theme = document.body.className;
+new MutationObserver(() => {
+  if (document.body.className === theme) return;
+  theme = document.body.className;
+  configure();
+  graph.readColors();
+  if (latest) latest = { ...latest };
+  update();
+}).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+
+configure();
+setStyle(style);
+vscode.postMessage({ type: "ready" });

@@ -1,0 +1,127 @@
+# Big Brother
+
+A VS Code extension done in a few hours to test agentic coding. It arrived from the need to understand the code that the agents write, and have a nicer interface. 
+The extension shows your project as a live architecture diagram, so you can follow what coding agents are changing while they work.
+
+It reads your code, draws how the pieces connect, and colors what changed since the last commit:
+
+| Color | Marker | Meaning |
+|---|---|---|
+| Green | `[+]` | Added |
+| Blue | `[~]` | Modified |
+| Red | `[-]` | Deleted |
+
+```mermaid
+flowchart LR
+  web["web/client.ts"] -->|"http"| server["api/server.py"]
+  server -->|"instantiates"| checkout["[~] services/checkout.py"]:::modified
+  checkout -->|"calls"| users["data/users.py"]
+  checkout -->|"[+] calls"| refunds["[+] services/refunds.py"]:::added
+  server -.->|"[-] calls"| legacy["[-] services/legacy.py"]:::deleted
+  classDef added fill:#1a7f37,stroke:#2ea043,color:#ffffff
+  classDef modified fill:#0969da,stroke:#388bfd,color:#ffffff
+  classDef deleted fill:#b62324,stroke:#f85149,color:#ffffff,stroke-dasharray:5 5
+```
+
+It works with any agent, and with your own edits, because it only watches files.
+
+## Features
+
+- **Two views.** A Mermaid diagram, and a force-directed graph you can drag around.
+- **Look inside.** Double-click a folder to see its files, then a file to see its classes and functions. **Show methods** goes one level deeper. Double-click a class, function or method to open its code.
+- **Real connections.** Imports, inheritance, calls, object creation, events, and HTTP requests matched to the route that handles them, also between TypeScript and Python.
+- **Design patterns.** Finds Singleton, Adapter, Factory, Observer/Event, Repository, Dependency Injection and Layered, each with its evidence and a confidence level.
+- **Plans.** Draw a new module or pick existing code to change, describe what you need, and hand it to an agent. Big Brother then checks whether the files and connections you asked for exist.
+- **Deleted code.** Open the last committed version of a file that is gone.
+
+## Supported languages
+
+- TypeScript and JavaScript, including JSX and path aliases
+- Python (you do not need Python installed)
+
+HTTP routes are read from Express, FastAPI, Flask, Django and Django REST framework.
+
+## Installation
+
+You need [VS Code](https://code.visualstudio.com/) 1.100 or later and git. Big Brother is not on the VS Code Marketplace, so you install it from a file.
+
+1. Get `big-brother-0.1.0.vsix`: download it from this repository's **Releases** page, or [build it yourself](#build-the-installable-file).
+2. In VS Code, open the Command Palette (**Cmd+Shift+P** on macOS, **Ctrl+Shift+P** on Windows and Linux) and run **Extensions: Install from VSIX...**
+3. Choose the file you downloaded.
+
+Or install it from a terminal:
+
+```sh
+code --install-extension big-brother-0.1.0.vsix
+```
+
+To update, install the newer file the same way. To remove it, find **Big Brother** in the Extensions view and choose **Uninstall**.
+
+## Getting started
+
+1. Open the project you want to watch. Colors need a git repository with at least one commit.
+2. Open the Command Palette and run **Big Brother: Open Architecture**.
+3. Let an agent work on the project, or edit a file and save it, and watch the diagram change.
+
+If the command is missing, check that you have trusted the folder. The extension is off in Restricted Mode.
+
+## Planning work for an agent
+
+1. In **Graph**, choose **New module**, click where it should go, and give it a name and folder. For existing code, click it and choose **Describe a change**.
+2. Hover over a dot and drag from the purple handle to another dot. The arrow means "this uses that".
+3. Describe what you need in the text file that opens.
+4. In the **Plans** list, choose **Build with Claude Code** to start it in a terminal, or **Copy prompt** for any other agent. The button needs the `claude` command.
+5. Follow the progress, and choose **Mark done** when you are happy.
+
+Plans are Markdown files in `.big-brother/plans/` inside the watched project. You can edit and commit them. An agent will follow whatever a plan says, so read plans from other people before you build them.
+
+## Privacy
+
+Big Brother analyzes your code on your computer. It makes no network requests and uses no AI. It writes to the watched project only in `.big-brother/`, and only when you create or change a plan.
+
+**Build with Claude Code** starts a separate program, which has its own permissions and sends data to its own service.
+
+## Limitations
+
+Big Brother leaves out a connection it cannot work out from the code, rather than guessing. An arrow that is missing does not prove that two pieces are unrelated.
+
+- Method calls are followed on `this`/`self`, on classes, and on fields with a known type, but not on parameters or local variables.
+- Routes are left out when their prefix comes from settings, or when the router is set up in a loop or by a helper function.
+- Patterns written without classes are mostly missed.
+- Unsaved changes are not shown until you save.
+- In a workspace with several folders, only the first is shown.
+
+## Development
+
+You need [Node.js](https://nodejs.org/) 20 or later. Install the dependencies first:
+
+```sh
+npm ci --ignore-scripts
+```
+
+To try your changes, open this folder in VS Code and press **F5**. A second window opens with the extension loaded, and the command works in that window.
+
+### Build the installable file
+
+```sh
+npm run package
+```
+
+This creates `big-brother-0.1.0.vsix` in this folder.
+
+### Commands and folders
+
+| Command | What it does |
+|---|---|
+| `npm run check` | Type check, tests and production build |
+| `npm test` | Tests only |
+| `npm run watch` | Rebuild on every change |
+| `npm run package` | Build the installable `.vsix` file |
+
+| Folder | Contents |
+|---|---|
+| `src/core/` | Code analysis, pattern detection, comparison and diagram text. Does not depend on VS Code |
+| `src/git/` | Reads the working tree and the last commit |
+| `src/extension/` | The VS Code side: panel, file watching and plans |
+| `src/webview/` | The page that draws the diagram and the graph |
+| `src/test/` | Tests and sample projects |
