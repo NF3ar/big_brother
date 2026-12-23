@@ -1,5 +1,5 @@
 import { combineStatus } from "./diff";
-import { pathOf, relationKey, ROOT, symbolId, type ChangeStatus, type Component, type GraphDiff, type Pattern, type PatternKind, type Relation, type RelationKind } from "./model";
+import { baseName, pathOf, relationKey, ROOT, symbolId, type ChangeStatus, type Component, type GraphDiff, type Pattern, type PatternKind, type Relation, type RelationKind } from "./model";
 import { isUnder, type PlanCheck } from "./plans/check";
 import { hashText } from "./source";
 import type { Plan } from "./plans/planFile";
@@ -153,16 +153,14 @@ export function buildView(diff: GraphDiff, { level, scope, hideOutside, showMeth
 }
 
 export function patternViews(diff: GraphDiff, nodes: readonly ViewNode[], keyOf: (path: string, name: string) => string | undefined): PatternView[] {
+  const indexes = new Map(nodes.map((n, i) => [n.key, i]));
   return [...diff.patterns.values()]
     .sort((a, b) => PATTERN_ORDER.indexOf(a.kind) - PATTERN_ORDER.indexOf(b.kind) || compare(a.name, b.name) || compare(a.id, b.id))
     .map(({ hash: _, ...p }): PatternView => {
-      const wanted = new Set(p.participants.filter((x) => !x.isFolder).map((x) => keyOf(x.path, x.name)));
+      const found = new Set(p.participants.filter((x) => !x.isFolder).flatMap((x) => indexes.get(keyOf(x.path, x.name) ?? "") ?? []));
       const folders = p.participants.filter((x) => x.isFolder).map((x) => x.path);
-      return {
-        ...p,
-        nodes: nodes.filter((n) => wanted.has(n.key) ||
-          folders.some((f) => n.path !== undefined && (n.path === f || n.path.startsWith(f + "/")))).map((n) => n.key),
-      };
+      if (folders.length > 0) nodes.forEach(({ path }, i) => void (path !== undefined && folders.some((f) => isUnder(path, f)) && found.add(i)));
+      return { ...p, nodes: [...found].sort((a, b) => a - b).map((i) => nodes[i]!.key) };
     });
 }
 
@@ -280,10 +278,6 @@ function isWorthShowing({ statuses, stale, hasOwnCode }: { statuses: ChangeStatu
 export function folderOf(path: string): string {
   const slash = path.lastIndexOf("/");
   return slash === -1 ? ROOT : path.slice(0, slash);
-}
-
-export function baseName(path: string): string {
-  return path.slice(path.lastIndexOf("/") + 1);
 }
 
 export function compare(a: string, b: string): number {

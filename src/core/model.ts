@@ -107,7 +107,7 @@ export interface GraphDiff {
 }
 
 export function relationKey(r: Pick<Relation, "from" | "to" | "kind">): string {
-  return JSON.stringify([r.kind, r.from, r.to]);
+  return `${r.kind}\0${r.from}\0${r.to}`;
 }
 
 export function symbolId(path: string, name: string): string {
@@ -126,4 +126,8 @@ export function externalOf(id: string): { kind: ExternalKind; name: string } | u
 export function pathOf(componentId: string): string {
   const hash = componentId.lastIndexOf("#");
   return hash === -1 ? componentId : componentId.slice(0, hash);
+}
+
+export function baseName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
 }

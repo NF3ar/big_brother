@@ -1,4 +1,4 @@
-import type { Evidence, Participant, Pattern } from "../model";
+import { baseName, type Evidence, type Participant, type Pattern } from "../model";
 import { pattern, typeParticipant, type PatternContext } from "./context";
 
 const SUBSCRIBE_NAME = /^(?:subscribe|on|once|observe|attach|register|listen|watch)(?![a-z])|listener|observer|subscriber/i;
@@ -39,7 +39,7 @@ function events(context: PatternContext): Pattern[] {
   }
   return [...byName].filter(([, e]) => e.send.length > 0 && e.receive.length > 0).map(([name, e]) => {
     const participants = (list: Evidence[], role: string): Participant[] =>
-      [...new Set(list.map((x) => x.path))].map((path) => ({ name: path.slice(path.lastIndexOf("/") + 1), role, path }));
+      [...new Set(list.map((x) => x.path))].map((path) => ({ name: baseName(path), role, path }));
     return pattern("observer", `"${name}"`, { id: `event ${name}`, hash: "" }, "medium",
       [...participants(e.send, "emitter"), ...participants(e.receive, "listener")], [...e.send, ...e.receive]);
   });

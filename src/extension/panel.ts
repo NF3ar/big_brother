@@ -6,6 +6,7 @@ import { PLANS_FOLDER, type PlanFile } from "../core/plans/planFile";
 import { commonFolder, isRelevantPath } from "../core/source";
 import { buildClassView, buildDataFlowView, buildFlowView, buildStructureView } from "../core/diagrams";
 import { criticalPath } from "../core/criticalPath";
+import { errorText } from "../core/errors";
 import { hideTests } from "../core/hideTests";
 import { mark } from "../core/mermaid";
 import { isTestPath } from "../core/roles";
@@ -100,39 +101,43 @@ export class ArchitecturePanel {
   }
 
   private receive(message: WebviewMessage): void {
-    if (message.type === "ready") this.refresh();
-    else if (message.type === "openSource") void this.openSource(message.path, message.line, message.deleted === true);
-    else if (message.type === "setLevel") {
-      this.level = message.level;
-      this.render();
-    } else if (message.type === "navigate") {
-      this.scope = message.scope;
-      if (this.kind === "flowchart") this.kind = "architecture";
-      this.render();
-    } else if (message.type === "setKind") {
-      if (!DIAGRAM_KINDS.includes(message.kind)) return;
-      if (message.kind === "flowchart" && !this.snapshot?.diff.components.has(this.flowId ?? "")) void this.chooseFunction();
-      else {
+    switch (message.type) {
+      case "ready":
+        return this.refresh();
+      case "openSource":
+        return void this.openSource(message.path, message.line, message.deleted === true);
+      case "choose":
+        return void (this.kind === "flowchart" ? this.chooseFunction() : this.choosePart());
+      case "showFlow":
+        return this.showFlow(message.id);
+      case "setKind":
+        if (!DIAGRAM_KINDS.includes(message.kind)) return;
+        if (message.kind === "flowchart" && !this.snapshot?.diff.components.has(this.flowId ?? "")) return void this.chooseFunction();
         this.kind = message.kind;
-        this.render();
-      }
-    } else if (message.type === "choose") {
-      void (this.kind === "flowchart" ? this.chooseFunction() : this.choosePart());
-    } else if (message.type === "showFlow") {
-      this.showFlow(message.id);
-    } else if (message.type === "setOutside") {
-      this.hideOutside = message.hidden;
-      this.render();
-    } else if (message.type === "setMethods") {
-      this.showMethods = message.shown;
-      this.render();
-    } else if (message.type === "setTests") {
-      this.testsHidden = message.hidden;
-      this.render();
-    } else if (message.type === "setCritical") {
-      this.showCritical = message.shown;
-      this.render();
-    } else void this.changePlan(message);
+        break;
+      case "navigate":
+        this.scope = message.scope;
+        if (this.kind === "flowchart") this.kind = "architecture";
+        break;
+      case "setLevel":
+        this.level = message.level;
+        break;
+      case "setOutside":
+        this.hideOutside = message.hidden;
+        break;
+      case "setMethods":
+        this.showMethods = message.shown;
+        break;
+      case "setTests":
+        this.testsHidden = message.hidden;
+        break;
+      case "setCritical":
+        this.showCritical = message.shown;
+        break;
+      default:
+        return void this.changePlan(message);
+    }
+    this.render();
   }
 
   private showFlow(id: string): void {
@@ -186,7 +191,7 @@ export class ArchitecturePanel {
       if (slug !== undefined) this.post({ type: "selectPlan", slug });
     } catch (error) {
       this.log.error(error instanceof Error ? error : String(error));
-      void vscode.window.showErrorMessage(`Big Brother: ${error instanceof Error ? error.message : String(error)}`);
+      void vscode.window.showErrorMessage(`Big Brother: ${errorText(error)}`);
     }
   }
 
@@ -206,7 +211,7 @@ export class ArchitecturePanel {
         viewColumn: this.otherColumn(), selection: new vscode.Range(position, position),
       });
     } catch (error) {
-      this.log.warn(`Could not open ${path}: ${error instanceof Error ? error.message : String(error)}`);
+      this.log.warn(`Could not open ${path}: ${errorText(error)}`);
     }
   }
 
@@ -257,12 +262,24 @@ export class ArchitecturePanel {
       this.render();
       this.log.debug(`Updated in ${Date.now() - started} ms`);
     } catch (error) {
-      this.log.error(error instanceof Error ? error : String(error));
-      this.post({ type: "error", message: `Could not update: ${error instanceof Error ? error.message : String(error)}` });
+      this.fail(error);
     }
   }
 
   private render(): void {
+    try {
+      this.show();
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
+  private fail(error: unknown): void {
+    this.log.error(error instanceof Error ? error : String(error));
+    this.post({ type: "error", message: `Could not update: ${errorText(error)}` });
+  }
+
+  private show(): void {
     if (!this.snapshot) return;
     const { diff, baseline, graph } = this.snapshot;
     const files = [...diff.components.values()].filter((c) => c.kind === "file");

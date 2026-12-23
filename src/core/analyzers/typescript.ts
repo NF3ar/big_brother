@@ -121,10 +121,9 @@ function parse(path: string, text: string): FileFacts {
     if (!ts.isIdentifier(first) || !(bindings.has(first.text) || symbolNames.has(first.text)) || scopes.isLocal(first.text)) return;
     const target = resolveBinding(expression, bindings);
     if (target) return void references.push({ ...target, kind, line: lineOf(node), ...(owner && { owner }) });
-    const root = ts.isPropertyAccessExpression(expression) ? expression.expression : expression;
-    if (ts.isIdentifier(root) && symbolNames.has(root.text)) {
-      const method = root === expression ? undefined : (expression as ts.PropertyAccessExpression).name.text;
-      localUses.push({ symbol: root.text, ...(method && { method }), kind, line: lineOf(node), ...(owner && { owner }) });
+    if (symbolNames.has(first.text)) {
+      const method = ts.isPropertyAccessExpression(expression) ? expression.name.text : undefined;
+      localUses.push({ symbol: first.text, ...(method && { method }), kind, line: lineOf(node), ...(owner && { owner }) });
     }
   };
 
@@ -191,7 +190,7 @@ function parse(path: string, text: string): FileFacts {
   }
 
   const errors = (file as unknown as { parseDiagnostics?: unknown[] }).parseDiagnostics;
-  return { symbols, references, localUses, memberCalls, channels, contacts, routing: routes.facts, topLevelHash, design: designFacts(file, bindings), hasSyntaxErrors: (errors?.length ?? 0) > 0 };
+  return { symbols, references, localUses, memberCalls, channels, contacts, routing: routes.facts, topLevelHash, design: designFacts(file, bindings, types), hasSyntaxErrors: (errors?.length ?? 0) > 0 };
 }
 
 function dynamicSpecifier(call: ts.CallExpression): string | undefined {

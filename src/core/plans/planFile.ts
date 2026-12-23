@@ -1,4 +1,5 @@
 import { isMap, isSeq, parseDocument, type Document } from "yaml";
+import { errorText } from "../errors";
 import type { RelationKind } from "../model";
 
 export const PLANS_FOLDER = ".big-brother/plans";
@@ -56,7 +57,7 @@ export function parsePlan(slug: string, text: string): PlanFile {
     if (!isSlug(slug)) throw new Error("The file name may only contain a-z, 0-9 and single dashes");
     return { slug, plan: readPlan(slug, text) };
   } catch (error) {
-    return { slug, error: error instanceof Error ? error.message : String(error) };
+    return { slug, error: errorText(error) };
   }
 }
 

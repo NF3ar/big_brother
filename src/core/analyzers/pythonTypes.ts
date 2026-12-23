@@ -3,8 +3,11 @@ import type { TypeRef } from "./analyzer";
 import { definitionOf, dottedParts, isConstructor, resolveName, type PythonNames } from "./python";
 
 const LANGUAGE_MODULES = /^(?:typing|typing_extensions|abc|collections|dataclasses|enum|logging|threading|queue|asyncio|pathlib|datetime|decimal|uuid)(?:\.|$)/;
+const SCOPES = new Set(["function_definition", "lambda", "module"]);
 const BINDERS = new Set(["for_statement", "for_in_clause", "as_pattern", "named_expression", "augmented_assignment", "global_statement", "nonlocal_statement",
   "delete_statement", "import_statement", "import_from_statement", "pattern_list", "tuple_pattern", "case_pattern"]);
+
+export type PythonTypes = ReturnType<typeof pythonTypes>;
 
 export function pythonTypes(root: Node, names: PythonNames) {
   const localTypes = new Set(root.namedChildren.map(definitionOf).filter((d) => d?.type === "class_definition").map((d) => d!.childForFieldName("name")!.text));
@@ -55,14 +58,14 @@ export function pythonTypes(root: Node, names: PythonNames) {
     if (scope.childForFieldName("parameters")) for (const p of parametersOf(scope)) found.set(p.name, held(p.type));
     const body = scope.type === "module" ? scope : scope.childForFieldName("body");
     if (body) {
-      walk(body, (n) => {
-        if (n.type === "assignment") {
+      walk(body, (n, type) => {
+        if (type === "assignment") {
           const left = n.childForFieldName("left")!;
           if (left.type !== "identifier") return;
-          const type = held(n.childForFieldName("type")) ?? constructed(n.childForFieldName("right"));
-          found.set(left.text, found.has(left.text) ? undefined : type);
-        } else if (BINDERS.has(n.type)) {
-          const target = n.type === "as_pattern" ? n.namedChildren.at(-1) : n.childForFieldName("left") ?? n.childForFieldName("name") ?? n;
+          const ref = held(n.childForFieldName("type")) ?? constructed(n.childForFieldName("right"));
+          found.set(left.text, found.has(left.text) ? undefined : ref);
+        } else if (BINDERS.has(type)) {
+          const target = type === "as_pattern" ? n.namedChildren.at(-1) : n.childForFieldName("left") ?? n.childForFieldName("name") ?? n;
           for (const name of target?.type === "identifier" ? [target] : target?.descendantsOfType("identifier") ?? []) found.set(name.text, undefined);
         }
       });
@@ -72,7 +75,7 @@ export function pythonTypes(root: Node, names: PythonNames) {
   const receiverType = (node: Node): TypeRef | undefined => {
     if (node.type !== "identifier") return constructed(node);
     for (let n = node.parent; n; n = n.parent) {
-      if (n.type !== "function_definition" && n.type !== "lambda" && n.type !== "module") continue;
+      if (!SCOPES.has(n.type)) continue;
       const found = namesIn(n);
       if (found.has(node.text)) return found.get(node.text);
     }
@@ -82,10 +85,11 @@ export function pythonTypes(root: Node, names: PythonNames) {
   return { localTypes, refOf, constructed, held, textRef, receiverType };
 }
 
-export function walk(node: Node, visit: (node: Node) => void): void {
+export function walk(node: Node, visit: (node: Node, type: string) => void): void {
   for (const child of node.namedChildren) {
-    if (["function_definition", "class_definition", "lambda"].includes(child.type)) continue;
-    visit(child);
+    const { type } = child;
+    if (type === "function_definition" || type === "class_definition" || type === "lambda") continue;
+    visit(child, type);
     walk(child, visit);
   }
 }

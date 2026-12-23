@@ -1,5 +1,6 @@
 import type { NameRef, RouteFact } from "./analyzers/analyzer";
 import { normalRoute } from "./analyzers/channels";
+import { append } from "./collections";
 import { findDeclaration, type LinkedFile } from "./exports";
 
 export interface ServedRoute {
@@ -36,7 +37,7 @@ export function findRoutes(files: ReadonlyMap<string, LinkedFile>): Routes {
       const child = groupOf(file, m.child);
       if (child === undefined) continue;
       const parent = groupOf(file, m.parent);
-      mounts.set(child, [...(mounts.get(child) ?? []), { ...m, parent, isInApp: m.isInApp }]);
+      append(mounts, child, { ...m, parent });
     }
   }
 

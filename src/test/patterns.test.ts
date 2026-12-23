@@ -7,7 +7,7 @@ import { diffGraphs } from "../core/diff";
 import { GraphBuilder } from "../core/graphBuilder";
 import { toMermaid } from "../core/mermaid";
 import { sourceFrom } from "../core/source";
-import { buildView } from "../core/view";
+import { buildView, patternViews, type ViewNode } from "../core/view";
 
 const build = (files: Record<string, string>) => new GraphBuilder([typescriptAnalyzer]).build(sourceFrom(files));
 const found = (files: Record<string, string>) =>
@@ -135,4 +135,22 @@ test("a pattern names its nodes at both levels, and focus dims the rest", () => 
   const text = toMermaid(buildView(diff, { level: "folders" }), new Set(nodes("folders")));
   assert.match(text, /class n0 dimmed/);
   assert.match(text, /linkStyle 0,1 opacity:0\.15\n/);
+});
+
+test("a pattern marks its boxes in drawing order, by name and by folder", () => {
+  const graph = build(fixture());
+  const diff = diffGraphs(graph, undefined);
+  const nodes = ["src/services/payment.ts", "src/data", "src/data/database.ts", "src/database", "src/api/server.ts"]
+    .map((path): ViewNode => ({ key: path, path, label: path, status: "unchanged", stale: false }));
+  const views = patternViews(diff, nodes, (path) => path);
+  const nodesOf = (kind: string) => views.find((p) => p.kind === kind)!.nodes;
+  assert.deepEqual(nodesOf("layered"), ["src/services/payment.ts", "src/data", "src/data/database.ts", "src/api/server.ts"]);
+  assert.deepEqual(nodesOf("singleton"), ["src/data/database.ts"]);
+});
+
+test("preparing first gives the same graph as building at once", async () => {
+  const source = sourceFrom(fixture());
+  const builder = new GraphBuilder([typescriptAnalyzer]);
+  await builder.prepare(source);
+  assert.deepEqual(builder.build(source), new GraphBuilder([typescriptAnalyzer]).build(source));
 });

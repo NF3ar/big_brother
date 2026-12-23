@@ -22,20 +22,17 @@ export const PAGE = `
   #key .note { white-space: pre-wrap; color: var(--vscode-descriptionForeground); }
   #message { padding: 6px 12px; color: var(--vscode-foreground); background: var(--vscode-editorWidget-background); border-left: 3px solid var(--vscode-focusBorder); }
   #message.error { background: var(--vscode-inputValidation-errorBackground); }
-  #message[hidden] { display: none; }
   [data-style="graph"] #viewport, [data-style="diagram"] #graph { display: none; }
   #graph { flex: 1; min-height: 0; width: 0; height: 100%; touch-action: none; }
   #viewport { flex: 1; min-height: 0; overflow: hidden; cursor: grab; touch-action: none; }
   #trail { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 5px 12px; border-bottom: 1px solid var(--vscode-panel-border, #8884); }
   #trail-options { display: flex; flex-wrap: wrap; gap: 4px 16px; }
-  #trail[hidden], #level-label[hidden], #methods-label[hidden] { display: none; }
   #trail [aria-current] { color: inherit; font-weight: 600; }
   #trail input, header input { vertical-align: -2px; margin: 0 4px 0 0; }
   main { flex: 1; min-height: 0; display: flex; position: relative; }
   #selection, #module-form { position: absolute; padding: 10px; background: var(--vscode-editorWidget-background);
     border: 1px solid var(--vscode-editorWidget-border, #8888); }
   #selection { left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  #selection[hidden], #module-form[hidden] { display: none; }
   #module-form { width: 250px; display: grid; gap: 8px; }
   #module-form label { display: grid; gap: 3px; }
   input { font: inherit; padding: 4px 6px; color: var(--vscode-input-foreground); background: var(--vscode-input-background);
@@ -44,7 +41,6 @@ export const PAGE = `
   #viewport, #graph { min-width: 0; }
   #side { width: 270px; flex: none; overflow-y: auto; box-sizing: border-box; padding: 0 0 12px;
     border-left: 1px solid var(--vscode-panel-border, #8884); }
-  #side[hidden] { display: none; }
   #side h2 { margin: 12px 12px 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
   #side p { margin: 12px; color: var(--vscode-descriptionForeground); }
   .pattern, .link { background: none; border: none; color: inherit; text-align: left; cursor: pointer; }

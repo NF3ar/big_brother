@@ -1,10 +1,12 @@
 import { execFile, spawn } from "node:child_process";
 
+const SAFE = ["-c", "core.fsmonitor=false"];
+
 export class GitError extends Error {}
 
 export function git(cwd: string, args: readonly string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile("git", [...args], { cwd, maxBuffer: 256 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile("git", [...SAFE, ...args], { cwd, maxBuffer: 256 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error) reject(new GitError(stderr.trim() || error.message));
       else resolve(stdout);
     });
@@ -14,7 +16,7 @@ export function git(cwd: string, args: readonly string[]): Promise<string> {
 export function readBlobs(cwd: string, objectIds: readonly string[]): Promise<Map<string, string>> {
   if (objectIds.length === 0) return Promise.resolve(new Map());
   return new Promise((resolve, reject) => {
-    const child = spawn("git", ["cat-file", "--batch"], { cwd });
+    const child = spawn("git", [...SAFE, "cat-file", "--batch"], { cwd });
     const chunks: Buffer[] = [];
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));

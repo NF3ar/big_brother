@@ -1,4 +1,4 @@
-import { pathOf, type Evidence, type Pattern } from "../model";
+import { baseName, pathOf, type Evidence, type Pattern } from "../model";
 import { commonFolder } from "../source";
 import { isTest, pattern, raise, type PatternContext } from "./context";
 
@@ -24,7 +24,7 @@ export function layers(context: PatternContext): Pattern[] {
     const to = layerOf(toPath);
     if (!from || !to || from === to) continue;
     const targets = uses.get(from) ?? new Map<string, Evidence>();
-    if (!targets.has(to)) targets.set(to, { text: `${name(from)} uses ${name(to)}`, path: fromPath, line: r.line });
+    if (!targets.has(to)) targets.set(to, { text: `${baseName(from)} uses ${baseName(to)}`, path: fromPath, line: r.line });
     uses.set(from, targets);
   }
 
@@ -50,11 +50,11 @@ export function layers(context: PatternContext): Pattern[] {
 
   const ordered = [...depths].sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1));
   const strict = [...uses].every(([from, targets]) => [...targets.keys()].every((to) => depths.get(from)! - depths.get(to)! === 1));
-  const telling = ordered.filter(([folder]) => LAYER_NAME.test(name(folder))).length >= 2;
+  const telling = ordered.filter(([folder]) => LAYER_NAME.test(baseName(folder))).length >= 2;
   const evidence = [...uses.values()].flatMap((targets) => [...targets.values()]);
-  return [pattern("layered", ordered.map(([folder]) => name(folder)).join(" → "), { id: root, hash: "" },
+  return [pattern("layered", ordered.map(([folder]) => baseName(folder)).join(" → "), { id: root, hash: "" },
     raise(strict ? "medium" : "low", telling),
-    ordered.map(([folder, depth]) => ({ name: name(folder), role: `level ${levels - depth + 1}`, path: folder, isFolder: true })),
+    ordered.map(([folder, depth]) => ({ name: baseName(folder), role: `level ${levels - depth + 1}`, path: folder, isFolder: true })),
     [...evidence, { text: strict ? "Each level uses only the one below" : "No folder is used by one below it", ...at(evidence[0]!) }])];
 }
 
@@ -63,7 +63,3 @@ function folderOf(path: string): string {
 }
 
 const at = ({ path, line }: Evidence) => ({ path, line });
-
-function name(folder: string): string {
-  return folder.slice(folder.lastIndexOf("/") + 1);
-}

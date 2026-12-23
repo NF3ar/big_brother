@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import type { Graph } from "../core/model";
+import { baseName, type Graph } from "../core/model";
 import { fingerprint, isUnder } from "../core/plans/check";
 import { isDescribed, projectPath, type Plan, type PlanEdit, type PlanFile } from "../core/plans/planFile";
 import { promptFor } from "../core/plans/prompt";
@@ -35,7 +35,7 @@ export async function handlePlanMessage(message: PlanMessage, context: PlanConte
       const path = projectPath(message.path);
       if (!path || !isCode(path)) return refuse("That code no longer exists.");
       const existing = active.find((p) => p.path === path);
-      return open(existing?.slug ?? await store.create({ kind: "change", name: `Change ${path.slice(path.lastIndexOf("/") + 1)}`, path }));
+      return open(existing?.slug ?? await store.create({ kind: "change", name: `Change ${baseName(path)}`, path }));
     }
     case "connect":
     case "disconnect": {
@@ -61,7 +61,7 @@ export async function handlePlanMessage(message: PlanMessage, context: PlanConte
   }
 
   async function open(slug: string): Promise<string> {
-    await context.openBeside(store.uri(slug));
+    await context.openBeside(await store.uri(slug));
     return slug;
   }
 

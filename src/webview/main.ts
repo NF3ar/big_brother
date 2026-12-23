@@ -3,6 +3,7 @@ import { create, createButton } from "./dom";
 import { GraphView } from "./graphView";
 import { ModuleForm } from "./moduleForm";
 import { PAGE } from "./page";
+import { errorText } from "../core/errors";
 import { groupFolders, toMermaid } from "../core/mermaid";
 import { PanZoom } from "./panZoom";
 import type { DiagramKind, Scope, View, ViewLevel, ViewNode } from "../core/view";
@@ -56,10 +57,7 @@ element("viewport").addEventListener("dblclick", (e) => {
 });
 
 const patterns = new PatternList(element("patterns"), {
-  selected: () => {
-    drawn = undefined;
-    update();
-  },
+  selected: update,
   openSource: (path, line, deleted) => vscode.postMessage({ type: "openSource", path, line, deleted }),
 });
 
@@ -74,7 +72,8 @@ type Style = "diagram" | "graph";
 let chosenStyle: Style = "diagram";
 let style: Style = "diagram";
 let latest: RenderMessage | undefined;
-let drawn: RenderMessage | undefined;
+let drawnKey: string | undefined;
+let drawFailed = false;
 let drawing = false;
 let renders = 0;
 let onScreen: View | undefined;
@@ -83,29 +82,43 @@ let selectedKey: string | undefined;
 async function draw(): Promise<void> {
   if (drawing) return;
   drawing = true;
-  while (style === "diagram" && latest && latest !== drawn) {
-    const done = (drawn = latest);
+  while (style === "diagram" && latest) {
+    const { view, notice } = latest;
+    const { focus } = patterns;
+    const text = toMermaid(view, focus);
+    const key = JSON.stringify([text, viewKey(view), view.critical, focus && [...focus], document.body.className]);
+    if (key === drawnKey) {
+      if (!drawFailed) shown(view, notice);
+      break;
+    }
+    drawnKey = key;
     try {
-      const { svg } = await mermaid.render(`architecture${renders++}`, toMermaid(done.view, patterns.focus));
+      const { svg } = await mermaid.render(`architecture${renders++}`, text);
       diagram.innerHTML = svg;
-      diagram.dataset.kind = done.view.kind;
-      paintClassDiagram(diagram, done.view, patterns.focus);
-      fadeLabels(diagram, done.view, patterns.focus);
-      markFolders(done.view);
-      markBusy(diagram, done.view);
-      markCritical(diagram, done.view);
-      addUmlIcons(diagram, done.view);
+      diagram.dataset.kind = view.kind;
+      paintClassDiagram(diagram, view, focus);
+      fadeLabels(diagram, view, focus);
+      markFolders(view);
+      markBusy(diagram, view);
+      markCritical(diagram, view);
+      addUmlIcons(diagram, view);
       sizeToViewBox();
-      if (!onScreen || viewKey(onScreen) !== viewKey(done.view)) panZoom.fit();
+      if (!onScreen || viewKey(onScreen) !== viewKey(view)) panZoom.fit();
       else panZoom.contentChanged();
-      onScreen = done.view;
-      lightUpSelected();
-      showMessage(done.notice);
+      shown(view, notice);
+      drawFailed = false;
     } catch (error) {
-      showMessage(`Could not draw the diagram: ${error instanceof Error ? error.message : String(error)}`, true);
+      drawFailed = true;
+      showMessage(`Could not draw the diagram: ${errorText(error)}`, true);
     }
   }
   drawing = false;
+}
+
+function shown(view: View, notice: string | undefined): void {
+  onScreen = view;
+  lightUpSelected();
+  showMessage(notice);
 }
 
 function update(): void {
@@ -270,6 +283,11 @@ function showMessage(text: string | undefined, isError = false): void {
   message.classList.toggle("error", isError);
 }
 
+function onToggle(id: string, toMessage: (checked: boolean) => WebviewMessage): void {
+  const box = element<HTMLInputElement>(id);
+  box.addEventListener("change", () => vscode.postMessage(toMessage(box.checked)));
+}
+
 function configure(): void {
   const { classList } = document.body;
   const dark = classList.contains("vscode-dark") ||
@@ -315,14 +333,10 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
 level.addEventListener("change", () => vscode.postMessage({ type: "setLevel", level: level.value as ViewLevel }));
 kind.addEventListener("change", () => vscode.postMessage({ type: "setKind", kind: kind.value as DiagramKind }));
 element("choose").addEventListener("click", () => vscode.postMessage({ type: "choose" }));
-const methods = element<HTMLInputElement>("methods");
-methods.addEventListener("change", () => vscode.postMessage({ type: "setMethods", shown: methods.checked }));
-const outside = element<HTMLInputElement>("outside");
-outside.addEventListener("change", () => vscode.postMessage({ type: "setOutside", hidden: !outside.checked }));
-const tests = element<HTMLInputElement>("tests");
-tests.addEventListener("change", () => vscode.postMessage({ type: "setTests", hidden: tests.checked }));
-const critical = element<HTMLInputElement>("critical");
-critical.addEventListener("change", () => vscode.postMessage({ type: "setCritical", shown: critical.checked }));
+onToggle("methods", (checked) => ({ type: "setMethods", shown: checked }));
+onToggle("outside", (checked) => ({ type: "setOutside", hidden: !checked }));
+onToggle("tests", (checked) => ({ type: "setTests", hidden: checked }));
+onToggle("critical", (checked) => ({ type: "setCritical", shown: checked }));
 element("fit").addEventListener("click", () => (style === "diagram" ? panZoom : graph).fit());
 element("toggle-side").addEventListener("click", () => showSide(element("side").hidden));
 element("new-module").addEventListener("click", () => {
@@ -345,7 +359,6 @@ new MutationObserver(() => {
   theme = document.body.className;
   configure();
   graph.readColors();
-  if (latest) latest = { ...latest };
   update();
 }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
 

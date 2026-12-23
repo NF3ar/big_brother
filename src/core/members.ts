@@ -1,4 +1,5 @@
 import type { TypeFact, TypeRef } from "./analyzers/analyzer";
+import { append } from "./collections";
 import { findDeclaration, type LinkedFile } from "./exports";
 import { symbolId, type Component, type Signature } from "./model";
 
@@ -17,7 +18,7 @@ export class Members {
     for (const { path, facts } of files.values()) {
       for (const t of facts.design.types) {
         const id = symbolId(path, t.name);
-        this.types.set(id, [...(this.types.get(id) ?? []), t]);
+        append(this.types, id, t);
       }
     }
   }
