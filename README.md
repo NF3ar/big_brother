@@ -33,9 +33,9 @@ It works with any agent, and with your own edits, because it only watches files.
   - **Flowchart:** the steps, decisions, loops and errors inside one function or method.
   - **Data flow (DFD):** what data moves between your code, its data stores and outside services.
   - **Structure chart:** which functions call which, from the top down, with what goes in and comes back.
-- **Types at a glance.** Files, folders, tests, classes, interfaces, functions and methods each have their own icon and outline color, with a key at the bottom. The fill color always means a change.
-- **Follow the arrows.** Click a box to light it up, together with the arrows that start from it.
-- **Look inside.** Double-click a folder to see its files, then a file to see its classes and functions. **Show methods** goes one level deeper. Double-click a class, function or method to open its code.
+- **Types at a glance.** Files, folders, tests, classes, interfaces, functions and methods each have their own UML-style icon and outline color, with a key at the bottom. The fill color always means a change.
+- **Follow the arrows.** Click a box to light it up, together with the arrows that start from it. Arrows that have nothing to do with it fade.
+- **Look inside.** Click the frame around a group of files to open that folder. Double-click a folder box to see its files, then a file to see its classes and functions. **Show methods** goes one level deeper. Double-click a class, function or method to open its code.
 - **Real connections.** Imports, inheritance, calls, object creation, events, and HTTP requests matched to the route that handles them, also between TypeScript and Python.
 - **Design patterns.** Finds Singleton, Adapter, Factory, Observer/Event, Repository, Dependency Injection and Layered, each with its evidence and a confidence level.
 - **Plans.** Draw a new module or pick existing code to change, describe what you need, and hand it to an agent. Big Brother then checks whether the files and connections you asked for exist.

@@ -17,7 +17,7 @@ export const PAGE = `
   .legend i { width: 11px; height: 11px; }
   [hidden] { display: none !important; }
   #key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 5px 12px; font-size: smaller; border-top: 1px solid var(--vscode-panel-border, #8884); }
-  #key i { box-sizing: border-box; min-width: 20px; width: auto; height: 18px; padding: 0 3px; border: 2px solid; font-style: normal; font-size: 10px; line-height: 14px; text-align: center; }
+  #key svg { width: 17px; height: 17px; }
   #key .note { white-space: pre-wrap; color: var(--vscode-descriptionForeground); }
   #message { padding: 6px 12px; background: var(--vscode-inputValidation-infoBackground); }
   #message.error { background: var(--vscode-inputValidation-errorBackground); }
@@ -77,10 +77,13 @@ export const PAGE = `
   #diagram svg { display: block; user-select: none; }
   body { --lit: #ffc83d; }
   body.vscode-light, body.vscode-high-contrast-light { --lit: #b35900; }
-  #diagram g.node { cursor: pointer; }
+  #diagram g.node, #diagram [data-folder] { cursor: pointer; }
+  #diagram [data-folder]:hover > rect { stroke: var(--vscode-focusBorder) !important; stroke-width: 2px; }
+  #diagram [data-folder]:hover text { text-decoration: underline; }
+  #diagram.has-selection :is(g.edge, g.edgeLabel):not(.lit, .near) { opacity: 0.15; }
   #diagram .lit { opacity: 1 !important; }
   #diagram g.node.lit { filter: drop-shadow(0 0 7px var(--lit)); }
-  #diagram g.node.lit :is(rect, polygon, circle, path) { stroke: var(--lit) !important; stroke-width: 3px !important; }
+  #diagram g.node.lit :is(rect, polygon, circle, path):not(.uml-icon) { stroke: var(--lit) !important; stroke-width: 3px !important; }
   #diagram g.edge.lit { stroke: var(--lit); filter: drop-shadow(0 0 3px var(--lit)); }
   #diagram g.edge.lit path:not(.marker) { stroke-width: 3.5px !important; }
   #diagram g.edge.lit:not(:has(path[stroke]:not(.marker))) .marker { fill: var(--lit); }
@@ -88,7 +91,7 @@ export const PAGE = `
   #diagram g.edge.lit .marker.extension { fill: none !important; stroke: var(--lit); }
   #diagram svg rect:not(.role_terminal > *, .role_exit > *) { rx: 0; ry: 0; }
   #diagram[data-kind="dataflow"] g.node rect { rx: 20px; ry: 20px; }
-  #diagram[data-kind="dataflow"] g.node.role_external rect { rx: 0; ry: 0; }
+  #diagram[data-kind="dataflow"] g.node:is(.role_external, .role_actor) rect { rx: 0; ry: 0; }
   #diagram[data-kind="classes"] .member.method:hover { text-decoration: underline; }
 </style>
 <header>

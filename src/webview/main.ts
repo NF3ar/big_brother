@@ -3,11 +3,12 @@ import { create, createButton } from "./dom";
 import { GraphView } from "./graphView";
 import { ModuleForm } from "./moduleForm";
 import { PAGE } from "./page";
-import { toMermaid } from "../core/mermaid";
+import { groupFolders, toMermaid } from "../core/mermaid";
 import { PanZoom } from "./panZoom";
 import type { DiagramKind, Scope, View, ViewLevel, ViewNode } from "../core/view";
 import { showKey } from "./key";
 import { fadeLabels, lightUp, paintClassDiagram } from "./lightUp";
+import { addUmlIcons } from "./umlIcons";
 import { viewKey } from "./viewKey";
 import { PlanList } from "./planList";
 import { PatternList } from "./patternList";
@@ -40,7 +41,12 @@ const graph = new GraphView(element<HTMLCanvasElement>("graph"), {
   },
   connected: connect,
 });
-const panZoom = new PanZoom(element("viewport"), diagram, (x, y) => selectNode(diagramNodeAt(x, y)));
+const panZoom = new PanZoom(element("viewport"), diagram, (x, y) => {
+  const node = diagramNodeAt(x, y);
+  const folder = node ? undefined : folderAt(x, y);
+  if (folder === undefined) selectNode(node);
+  else navigate({ kind: "folder", path: folder });
+});
 element("viewport").addEventListener("dblclick", (e) => {
   const node = diagramNodeAt(e.clientX, e.clientY);
   const row = document.elementFromPoint(e.clientX, e.clientY)?.closest<SVGElement>("#diagram .member")?.dataset.id?.split("#")[1];
@@ -78,6 +84,8 @@ async function draw(): Promise<void> {
       diagram.dataset.kind = done.view.kind;
       paintClassDiagram(diagram, done.view, patterns.focus);
       fadeLabels(diagram, done.view, patterns.focus);
+      markFolders(done.view);
+      addUmlIcons(diagram, done.view);
       sizeToViewBox();
       if (!onScreen || viewKey(onScreen) !== viewKey(done.view)) panZoom.fit();
       else panZoom.contentChanged();
@@ -115,6 +123,22 @@ function applyStyle(next: Style): void {
   for (const s of ["diagram", "graph"] as const) {
     element(`show-${s}`).setAttribute("aria-pressed", String(s === next));
   }
+}
+
+function markFolders(view: View): void {
+  const scope = view.scope?.kind === "folder" ? view.scope.path : undefined;
+  groupFolders(view).forEach((folder, i) => {
+    const box = diagram.querySelector<SVGElement>(`.clusters [data-id="g${i}"]`);
+    if (box && folder !== undefined && folder !== scope) box.dataset.folder = folder;
+  });
+}
+
+function folderAt(x: number, y: number): string | undefined {
+  for (const e of document.elementsFromPoint(x, y)) {
+    const folder = e.closest<SVGElement>("#diagram [data-folder]")?.dataset.folder;
+    if (folder !== undefined) return folder;
+  }
+  return undefined;
 }
 
 function diagramNodeAt(x: number, y: number): ViewNode | undefined {

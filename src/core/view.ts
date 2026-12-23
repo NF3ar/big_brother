@@ -1,5 +1,5 @@
 import { combineStatus } from "./diff";
-import { pathOf, relationKey, symbolId, type ChangeStatus, type Component, type GraphDiff, type Pattern, type PatternKind, type Relation, type RelationKind } from "./model";
+import { pathOf, relationKey, ROOT, symbolId, type ChangeStatus, type Component, type GraphDiff, type Pattern, type PatternKind, type Relation, type RelationKind } from "./model";
 import { isUnder, type PlanCheck } from "./plans/check";
 import { hashText } from "./source";
 import type { Plan } from "./plans/planFile";
@@ -85,7 +85,6 @@ export interface View {
   edges: ViewEdge[];
 }
 
-export const ROOT = "(root)";
 const PATTERN_ORDER: PatternKind[] = ["layered", "singleton", "adapter", "factory", "observer", "repository", "injection"];
 const KIND_ORDER: RelationKind[] = ["inherits", "instantiates", "calls", "event", "http", "imports"];
 

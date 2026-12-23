@@ -1,4 +1,4 @@
-import { ROLES } from "../core/roles";
+import { ICON_SIZE, ROLES, type Role } from "../core/roles";
 import {
   forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY,
   type Simulation, type SimulationLinkDatum, type SimulationNodeDatum,
@@ -390,6 +390,7 @@ export class GraphView {
         c.strokeStyle = ROLES[n.view.role].color;
         c.lineWidth = 2;
         c.stroke();
+        this.drawIcon(n, n.view.role);
       }
       const isSelected = n.view.key === this.selectedKey;
       const isOutlined = n === focus || isSelected;
@@ -419,6 +420,18 @@ export class GraphView {
     }
     c.globalAlpha = 1;
     this.drawConnecting();
+  }
+
+  private drawIcon(n: GraphNode, role: Role): void {
+    const { context: c, colors } = this;
+    const scale = (n.radius * 1.15) / ICON_SIZE;
+    c.save();
+    c.translate(n.x! - (ICON_SIZE * scale) / 2, n.y! - (ICON_SIZE * scale) / 2);
+    c.scale(scale, scale);
+    c.strokeStyle = n.view.status !== "unchanged" ? "#ffffff" : n.view.isOutside ? ROLES[role].color : colors.background;
+    c.lineWidth = 1.4;
+    c.stroke(iconShape(role));
+    c.restore();
   }
 
   private glow(size: number): void {
@@ -480,4 +493,12 @@ export class GraphView {
     c.fillStyle = this.colors.text;
     c.fillText(text, x, y);
   }
+}
+
+const shapes = new Map<Role, Path2D>();
+
+function iconShape(role: Role): Path2D {
+  const known = shapes.get(role) ?? new Path2D(ROLES[role].icon);
+  shapes.set(role, known);
+  return known;
 }

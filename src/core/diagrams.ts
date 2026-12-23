@@ -1,6 +1,6 @@
 import { combineStatus } from "./diff";
 import type { Flow } from "./flow/flow";
-import { externalOf, pathOf, symbolId, type ChangeStatus, type Component, type GraphDiff, type Visibility } from "./model";
+import { externalOf, pathOf, ROOT, symbolId, type ChangeStatus, type Component, type GraphDiff, type Visibility } from "./model";
 import type { Role } from "./roles";
 import {
   compare, folderOf, patternViews, placer, symbolPlace, symbolRole,
@@ -8,6 +8,8 @@ import {
 } from "./view";
 
 const DRAWING_LIMIT = 120;
+const CHART_BOXES = 60;
+const CHART_ARROWS = 90;
 const LISTED = 3;
 const SIGN: Record<Visibility, ViewMember["sign"]> = { public: "+", protected: "#", private: "-" };
 
@@ -120,8 +122,11 @@ export function buildStructureView(diff: GraphDiff, options: ViewOptions, plans:
     { place: (id) => byFile(pathOf(id)), notice: "Too many functions to read in one chart, so this shows files. Choose a folder or file to see its functions." },
     { place: (id) => byFolder(pathOf(id)), notice: "Too many functions and files to read in one chart, so this shows folders. Choose one to see more." },
   ];
-  const sizeOf = (place: (id: string) => Place) => new Set(relevant.flatMap((u) => [place(u.from).key, place(u.to).key])).size;
-  const at = levels.findIndex((l) => sizeOf(l.place) <= DRAWING_LIMIT);
+  const isReadable = (place: (id: string) => Place) => {
+    const pairs = relevant.map((u) => [place(u.from).key, place(u.to).key]).filter(([from, to]) => from !== to);
+    return new Set(pairs.flat()).size <= CHART_BOXES && new Set(pairs.map((p) => JSON.stringify(p))).size <= CHART_ARROWS;
+  };
+  const at = scope?.kind === "file" ? 0 : levels.findIndex((l) => isReadable(l.place));
   const { place, notice } = levels[at === -1 ? levels.length - 1 : at]!;
 
   const nodes = new Map<string, ViewNode & { statuses: ChangeStatus[]; isInside: boolean }>();
@@ -179,7 +184,7 @@ export function buildDataFlowView(diff: GraphDiff, options: ViewOptions, plans: 
 
   const placeOf = (id: string): Place => {
     const outside = externalOf(id);
-    if (outside) return { key: id, label: outside.name, role: outside.kind === "store" ? "store" : "external" };
+    if (outside) return { key: id, label: outside.name, role: outside.kind === "store" ? "store" : outside.kind === "client" ? "actor" : "external" };
     const c = diff.components.get(id)!;
     if (inFile && c.path === scope.path) {
       const owner = !showMethods && c.parent !== undefined ? diff.components.get(c.parent) ?? c : c;
@@ -228,7 +233,7 @@ export function buildDataFlowView(diff: GraphDiff, options: ViewOptions, plans: 
   const linked = new Set(links.flatMap((l) => [l.from, l.to]));
   const nodes = [...places.values()].filter((p) => linked.has(p.key)).sort((a, b) => compare(a.key, b.key)).map(({ isFolder: _, group: _group, ...p }): ViewNode => ({
     ...p, status: combineStatus(statuses.get(p.key) ?? []), stale: p.path !== undefined && diff.components.get(p.path)?.stale === true,
-    ...(!inFile && p.role !== "store" && !scope && level === "files" && p.path && folderOf(p.path) !== "(root)" && { label: p.path }),
+    ...(!inFile && p.role !== "store" && !scope && level === "files" && p.path && folderOf(p.path) !== ROOT && { label: p.path }),
   }));
   const keyOf = (path: string, name: string) => (diff.components.has(symbolId(path, name)) ? placeOf(symbolId(path, name)).key : undefined);
   return finish("dataflow", diff, options, plans, nodes, bundle(links), keyOf, nodes.length === 0 ? "No data moving between parts was found here." : undefined);

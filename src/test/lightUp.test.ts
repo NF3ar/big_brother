@@ -14,10 +14,13 @@ test("lights up the selected box and only the arrows that start from it", () => 
   lightUp(svg, "n1");
   assert.deepEqual(lit(), ["L_n1_n2_0", "L_n1_n10_0", "L_n1_n2_0", "n1"]);
   assert.equal(svg.querySelector(".edgePaths")!.lastElementChild!.getAttribute("data-id"), "L_n1_n10_0");
+  assert.deepEqual([...svg.querySelectorAll<SVGElement>(".near")].map((e) => e.dataset.id), ["L_n10_n1_0", "L_n2_n1_0", "L_n2_n1_0"]);
+  assert.ok(svg.classList.contains("has-selection"));
   lightUp(svg, "n2");
   assert.deepEqual(lit(), ["L_n2_n1_0", "L_n2_n1_0", "n2"]);
   lightUp(svg, undefined);
   assert.deepEqual(lit(), []);
+  assert.equal(svg.querySelectorAll(".near").length + Number(svg.classList.contains("has-selection")), 0);
 });
 
 test("fades the whole label of an arrow outside the selected pattern", () => {

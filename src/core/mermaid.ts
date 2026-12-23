@@ -1,4 +1,4 @@
-import type { ChangeStatus } from "./model";
+import { ROOT, type ChangeStatus } from "./model";
 import { folderRole, ROLES, type Role } from "./roles";
 import type { EdgeLine, View, ViewEdge, ViewNode } from "./view";
 
@@ -21,6 +21,12 @@ export function groupRole({ group, role }: ViewNode): Role | undefined {
   return group !== undefined && role && IN_FOLDERS.has(role) ? folderRole(group) : undefined;
 }
 
+export function groupFolders(view: View): (string | undefined)[] {
+  const first = new Map<string, ViewNode>();
+  for (const n of view.nodes) if (n.group !== undefined && !first.has(n.group)) first.set(n.group, n);
+  return [...first].map(([group, n]) => (groupRole(n) && group !== ROOT ? group : undefined));
+}
+
 export function toMermaid(view: View, focus?: ReadonlySet<string>): string {
   if (view.kind === "classes") return toClassDiagram(view);
   const ids = new Map(view.nodes.map((n, i) => [n.key, `n${i}`]));
@@ -40,7 +46,7 @@ export function toMermaid(view: View, focus?: ReadonlySet<string>): string {
     else {
       const id = `g${groupIndex++}`;
       const role = groupRole(nodes[0]!);
-      lines.push(`  subgraph ${id}["${escapeLabel(role ? `${ROLES[role].icon} ${group}` : group)}"]`, ...declarations.map((d) => `    ${d}`), "  end");
+      lines.push(`  subgraph ${id}["${escapeLabel(group)}"]`, ...declarations.map((d) => `    ${d}`), "  end");
       if (role) lines.push(`  style ${id} stroke:${ROLES[role].color}`);
     }
   }
@@ -130,7 +136,7 @@ function roleStyles(view: View, ids: ReadonlyMap<string, string>): string[] {
 
 function shapeOf(view: View, n: ViewNode): [string, string] {
   if (n.role === "store") return ["[(", ")]"];
-  if (n.role === "terminal" || n.role === "exit" || (view.kind === "dataflow" && n.role !== "external")) return ["([", "])"];
+  if (n.role === "terminal" || n.role === "exit" || (view.kind === "dataflow" && n.role !== "external" && n.role !== "actor")) return ["([", "])"];
   if (n.role === "decision") return ["{", "}"];
   if (n.role === "loop") return ["{{", "}}"];
   return view.kind === "structure" && n.isOutside ? ["[[", "]]"] : ["[", "]"];
@@ -156,8 +162,7 @@ export function mark(label: string, status: ChangeStatus): string {
 
 export function nodeText(n: ViewNode): string {
   if (n.isPlanned) return `[${PLAN_STYLE.marker}] ${n.label}`;
-  const icon = n.role ? ROLES[n.role].icon : "";
-  return mark(icon ? `${icon} ${n.label}` : n.label, n.status) + (n.plan ? ` [${PLAN_STYLE.marker}]` : "") + (n.failed ? " (too complex to analyze)" : n.stale ? " (syntax error)" : "");
+  return mark(n.label, n.status) + (n.plan ? ` [${PLAN_STYLE.marker}]` : "") + (n.failed ? " (too complex to analyze)" : n.stale ? " (syntax error)" : "");
 }
 
 export function edgeText(e: ViewEdge): string {

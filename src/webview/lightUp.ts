@@ -2,11 +2,13 @@ import { STATUS_STYLE } from "../core/mermaid";
 import type { View } from "../core/view";
 
 export function lightUp(diagram: Element, nodeId: string | undefined): void {
-  for (const lit of diagram.querySelectorAll(".lit")) lit.classList.remove("lit");
+  for (const part of diagram.querySelectorAll(".lit, .near")) part.classList.remove("lit", "near");
+  diagram.classList.toggle("has-selection", nodeId !== undefined);
   if (nodeId === undefined) return;
   for (const part of diagram.querySelectorAll<SVGElement>("[data-id]")) {
     const id = part.dataset.id!;
     if (id === nodeId || id.startsWith(`L_${nodeId}_`) || id.startsWith(`id_${nodeId}_`)) part.classList.add("lit");
+    else if (/^(?:L|id)_/.test(id) && id.split("_")[2] === nodeId) part.classList.add("near");
   }
   for (const arrow of diagram.querySelectorAll(".edgePaths > .lit")) arrow.parentElement!.append(arrow);
 }

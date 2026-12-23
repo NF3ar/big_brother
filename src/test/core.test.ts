@@ -110,10 +110,10 @@ test("Mermaid output is stable and marks each status", () => {
   const base = { "src/a.ts": 'import "./gone";', "src/gone.ts": "" };
   const now = { "src/a.ts": 'import "./new";', "src/new.ts": "" };
   assert.equal(diagram(now, base), `flowchart LR
-  subgraph g0["#128193; src"]
-    n0["[~] TS a.ts"]:::modified
-    n1["[-] TS gone.ts"]:::deleted
-    n2["[+] TS new.ts"]:::added
+  subgraph g0["src"]
+    n0["[~] a.ts"]:::modified
+    n1["[-] gone.ts"]:::deleted
+    n2["[+] new.ts"]:::added
   end
   style g0 stroke:#7d8fa9
   n0 -.->|"[-] imports"| n1
@@ -130,9 +130,9 @@ test("Mermaid output is stable and marks each status", () => {
 
 test("folder view combines the status of its files", () => {
   const text = diagram({ "a/x.ts": "", "a/y.ts": "", "n/z.ts": "" }, { "a/x.ts": "", "d/q.ts": "" }, "folders");
-  assert.match(text, /\[~\] #128193; a \(2 files\)"\]:::modified/);
-  assert.match(text, /\[\+\] #128193; n \(1 file\)"\]:::added/);
-  assert.match(text, /\[-\] #128193; d \(0 files\)"\]:::deleted/);
+  assert.match(text, /\[~\] a \(2 files\)"\]:::modified/);
+  assert.match(text, /\[\+\] n \(1 file\)"\]:::added/);
+  assert.match(text, /\[-\] d \(0 files\)"\]:::deleted/);
 });
 
 test("Mermaid accepts every diagram, including hostile file names", async () => {

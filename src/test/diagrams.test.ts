@@ -7,10 +7,10 @@ import { diffGraphs } from "../core/diff";
 import { buildFlow } from "../core/flow/flow";
 import { GraphBuilder } from "../core/graphBuilder";
 import type { GraphDiff } from "../core/model";
-import { edgeText, nodeText, toMermaid } from "../core/mermaid";
-import { fileRole, folderRole } from "../core/roles";
+import { edgeText, groupFolders, nodeText, toMermaid } from "../core/mermaid";
+import { fileRole, folderRole, ROLES } from "../core/roles";
 import { sourceFrom } from "../core/source";
-import type { Scope, View } from "../core/view";
+import { buildView, type Scope, type View } from "../core/view";
 import { allAnalyzers } from "./analyzers";
 
 type Files = Record<string, string>;
@@ -61,7 +61,7 @@ export function main() { new Service(new UserRepository()).run(); }`,
 
 test("class diagram: members, inheritance, holding, owning and using", async () => {
   const { nodes, edges, members } = await show(buildClassView(diff(SHOP), whole));
-  assert.deepEqual(nodes, ["Ⓘ Store", "Ⓘ User", "Ⓒ UserRepository", "Ⓐ Base", "Ⓒ Mailer", "Ⓒ Service"]);
+  assert.deepEqual(nodes, ["Store", "User", "UserRepository", "Base", "Mailer", "Service"]);
   assert.deepEqual(edges, [
     "User holds > User: tags",
     "UserRepository implements > Store",
@@ -103,7 +103,7 @@ class Cart(Gateway):
   def empty(): return 1`,
   };
   const { nodes, edges, members } = await show(buildClassView(diff(base), whole));
-  assert.deepEqual(nodes, ["Ⓒ Cart", "Ⓒ Color", "Ⓐ Gateway", "Ⓒ Item"]);
+  assert.deepEqual(nodes, ["Cart", "Color", "Gateway", "Item"]);
   assert.deepEqual(edges, ["Cart extends > Gateway", "Cart holds > Gateway: _gateway", "Cart holds > Item: items", "Item holds > Color: color"]);
   assert.deepEqual(members["Cart"], ["+items: list[Item]", "-_gateway: Gateway", "+create(gateway)", "+pay(amount): bool", "+empty()$"]);
   assert.deepEqual(members["Gateway"], ["+pay(amount): bool*"]);
@@ -121,7 +121,7 @@ test("class diagram: a scope shows related outside classes without members", asy
 
 test("structure chart: calls from the top down, with what is passed and returned", async () => {
   const { nodes, edges } = await show(buildStructureView(diff(SHOP), whole));
-  assert.equal(nodes[0], "ⓕ main()");
+  assert.equal(nodes[0], "main()");
   assert.deepEqual(edges.sort(), [
     "Service > Mailer", "Service.register() > Mailer.send(): ↓ to", "Service.register() > Store", "Service.run() > Service.register(): ↓ id  ↑ User | undefined",
     "main() > Service: ↓ store", "main() > Service.run()", "main() > UserRepository",
@@ -160,7 +160,7 @@ def idle(): pass`,
     "web.ts": 'import { readFileSync } from "node:fs";\nexport async function get(id: string) { return fetch(`/users/${id}`); }\nexport const conf = () => readFileSync("x");\nlocalStorage.setItem("token", "1");',
   };
   const { nodes, edges } = await show(buildDataFlowView(diff(files), within("file", "api.py")));
-  assert.deepEqual(nodes, ["PY (top-level code)", "ⓕ buy()", "ⓕ load()", "ⓕ show()", "☁ HTTP client", "☁ api.stripe.com", "🗄 Files", "🗄 Redis", "🗄 UserRepository", "TS web.ts"].map((n) => n.replace("PY (top", "▤ (top")));
+  assert.deepEqual(nodes, ["(top-level code)", "buy()", "load()", "show()", "HTTP client", "api.stripe.com", "Files", "Redis", "UserRepository", "web.ts"]);
   assert.ok(edges.includes("web.ts > show(): GET /users/{}"));
   assert.ok(edges.includes("HTTP client > buy(): POST /buy"));
   assert.ok(edges.includes("load() > api.stripe.com: GET /v1/charges"));
@@ -197,4 +197,26 @@ test("text from the code cannot break a diagram", async () => {
 test("file and folder types", () => {
   assert.deepEqual(["a.ts", "a.jsx", "a.py", "a.test.ts", "tests/a.py", "test_a.py", "contest.ts"].map(fileRole), ["typescript", "javascript", "python", "test", "test", "test", "typescript"]);
   assert.deepEqual(["src", "src/tests", "latest"].map(folderRole), ["folder", "testFolder", "folder"]);
+});
+
+test("folder boxes can be opened, but not the project root or a file's own box", () => {
+  const files: Files = { "main.ts": 'import { a } from "./src/a"; export function m() { a(); }', "src/a.ts": 'import { b } from "./git/b"; export function a() { b(); }', "src/git/b.ts": "export function b() {}" };
+  assert.deepEqual(groupFolders(buildView(diff(files), whole)), [undefined, "src", "src/git"]);
+  assert.deepEqual(groupFolders(buildView(diff(files), within("file", "src/a.ts"))), [undefined, undefined, "src/git"]);
+});
+
+test("structure chart: many arrows also lead to the simpler chart", () => {
+  const files: Files = {};
+  for (let i = 0; i < 16; i++) {
+    const others = Array.from({ length: i }, (_, j) => j);
+    files[`p${i % 2}/f${i}.ts`] = others.map((j) => `import { f${j} } from "../p${j % 2}/f${j}";`).join("\n") + `\nexport function f${i}() { ${others.map((j) => `f${j}();`).join(" ")} }`;
+  }
+  const view = buildStructureView(diff(files), whole);
+  assert.deepEqual([view.nodes.map((n) => n.label), view.notice?.slice(0, 28)], [["p0", "p1"], "Too many functions and files"]);
+});
+
+test("every type of box has its own look", () => {
+  const looks = Object.values(ROLES).map((r) => r.icon + r.color);
+  assert.equal(new Set(looks).size, looks.length);
+  assert.ok(Object.values(ROLES).every((r) => /^M[\d.,\s\-a-zA-Z]+$/.test(r.icon)));
 });

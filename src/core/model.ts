@@ -1,3 +1,5 @@
+export const ROOT = "(root)";
+
 export type ComponentKind = "file" | "class" | "interface" | "function" | "method";
 export type RelationKind = "imports" | "inherits" | "calls" | "instantiates" | "event" | "http";
 export type ChangeStatus = "unchanged" | "added" | "modified" | "deleted";
