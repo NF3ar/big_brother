@@ -1,6 +1,6 @@
 import { append } from "./collections";
 import { ROOT, type ChangeStatus } from "./model";
-import { folderRole, ROLES, type Role } from "./roles";
+import { folderRole, isFolderRole, ROLES, type Role } from "./roles";
 import type { EdgeLine, View, ViewEdge, ViewNode } from "./view";
 
 type Changed = Exclude<ChangeStatus, "unchanged">;
@@ -137,7 +137,7 @@ function roleStyles(view: View, ids: ReadonlyMap<string, string>): string[] {
   const byRole = new Map<Role, string[]>();
   for (const n of view.nodes) if (n.role && !n.isPlanned) append(byRole, n.role, ids.get(n.key)!);
   return [...byRole].flatMap(([role, members]) => [
-    `  classDef role_${role} stroke:${ROLES[role].color},stroke-width:2px`,
+    `  classDef role_${role} stroke:${ROLES[role].color},stroke-width:2px${isFolderRole(role) ? ",font-weight:bold" : ""}`,
     view.kind === "classes" ? `  cssClass "${members.join(",")}" role_${role}` : `  class ${members.join(",")} role_${role}`,
   ]);
 }

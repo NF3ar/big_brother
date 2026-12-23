@@ -72,8 +72,8 @@ export const PAGE = `
   #viewport.dragging { cursor: grabbing; }
   #diagram { width: max-content; transform-origin: 0 0; }
   #diagram svg { display: block; user-select: none; }
-  body { --lit: #ffc83d; --critical: #ff8c1a; }
-  body.vscode-light, body.vscode-high-contrast-light { --lit: #b35900; --critical: #d9480f; }
+  body { --lit: #ffc83d; --critical: #ff8c1a; --folder: #3a4354; }
+  body.vscode-light, body.vscode-high-contrast-light { --lit: #b35900; --critical: #d9480f; --folder: #d5dce8; }
   #diagram g.edge.critical { stroke: var(--critical); }
   #diagram g.edge.critical path:not(.marker) { stroke-width: 4px; }
   #diagram g.edge.critical:not(:has(path[stroke]:not(.marker))) .marker { fill: var(--critical); }
@@ -82,6 +82,7 @@ export const PAGE = `
   #diagram .critical-step circle { fill: var(--critical); stroke: none; }
   #diagram .critical-step text { fill: #000; font-size: 10px; font-weight: 700; }
   body:is(.vscode-light, .vscode-high-contrast-light) #diagram .critical-step text { fill: #fff; }
+  #diagram g.node:is(.role_folder, .role_testFolder):not(.added, .modified, .deleted, .planned, .outside) > rect:not(.uml-tab) { fill: var(--folder) !important; }
   #diagram g.node, #diagram [data-folder] { cursor: pointer; }
   #diagram [data-folder]:hover > rect { stroke: var(--vscode-focusBorder) !important; stroke-width: 2px; }
   #diagram [data-folder]:hover text { text-decoration: underline; }

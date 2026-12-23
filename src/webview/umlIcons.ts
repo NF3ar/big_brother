@@ -1,5 +1,5 @@
 import { groupRole } from "../core/mermaid";
-import { ICON_SIZE, ROLES, type Role } from "../core/roles";
+import { ICON_SIZE, isFolderRole, ROLES, type Role } from "../core/roles";
 import type { View, ViewNode } from "../core/view";
 import { boxesOf } from "./lightUp";
 
@@ -37,13 +37,14 @@ export function addUmlIcons(diagram: Element, view: View): void {
   const groups = new Map<string, ViewNode>();
   for (const n of view.nodes) if (n.group !== undefined && !groups.has(n.group)) groups.set(n.group, n);
   const frames = [...groups.values()].flatMap((n, i) => {
-    const frame = groupRole(n) && diagram.querySelector<SVGGraphicsElement>(`.clusters [data-id="g${i}"] rect`);
-    return frame ? [{ frame, bounds: frame.getBBox() }] : [];
+    const role = groupRole(n);
+    const frame = role && diagram.querySelector<SVGGraphicsElement>(`.clusters [data-id="g${i}"] rect`);
+    return role && frame ? [{ frame, role, bounds: frame.getBBox() }] : [];
   });
 
   for (const { node, role, box, shape, bounds } of places) {
-    if (role === "folder" || role === "testFolder") {
-      addTab(shape, bounds);
+    if (isFolderRole(role)) {
+      addTab(shape, bounds, role);
       continue;
     }
     const { x, y, width, height } = bounds;
@@ -57,10 +58,10 @@ export function addUmlIcons(diagram: Element, view: View): void {
     icon.setAttribute("transform", `translate(${left},${top}) scale(${CORNER.size / ICON_SIZE})`);
     box.append(icon);
   }
-  for (const { frame, bounds } of frames) addTab(frame, bounds);
+  for (const { frame, role, bounds } of frames) addTab(frame, bounds, role);
 }
 
-function addTab(shape: SVGGraphicsElement, { x, y, width }: DOMRect): void {
+function addTab(shape: SVGGraphicsElement, { x, y, width }: DOMRect, role: Role): void {
   const tab = shape.cloneNode() as SVGElement;
   for (const name of ["points", "d", "filter"]) tab.removeAttribute(name);
   const rect = tab.tagName === "rect" ? tab : document.createElementNS(SVG, "rect");
@@ -68,6 +69,7 @@ function addTab(shape: SVGGraphicsElement, { x, y, width }: DOMRect): void {
   rect.setAttribute("y", String(y - TAB.height));
   rect.setAttribute("width", String(Math.min(TAB.width, width / 2)));
   rect.setAttribute("height", String(TAB.height));
+  rect.style.setProperty("fill", ROLES[role].color, "important");
   rect.classList.add("uml-tab");
   shape.after(rect);
 }
