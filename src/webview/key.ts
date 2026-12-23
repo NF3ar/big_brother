@@ -19,6 +19,11 @@ export function showKey(element: HTMLElement, view: View): void {
     item.append(iconElement(role), ROLES[role].label);
     return item;
   });
+  if (view.critical?.length) {
+    const item = create("span", "legend");
+    item.append(create("i", "critical-line"), "Critical path: the longest chain, numbered");
+    items.push(item);
+  }
   const isBusy = view.kind !== "flowchart" && view.edges.length > BUSY_ARROWS;
   const note = [NOTES[view.kind], isBusy ? "Point at a box to see its arrows" : undefined].filter(Boolean).join("   ");
   element.replaceChildren(...items, ...(note ? [create("span", "note", note)] : []));

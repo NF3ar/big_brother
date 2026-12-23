@@ -43,3 +43,7 @@ export function fileRole(path: string): Role {
 export function folderRole(path: string): Role {
   return TEST_FOLDER.test(path) ? "testFolder" : "folder";
 }
+
+export function isTestPath(path: string): boolean {
+  return TEST_FOLDER.test(path) || TEST_FILE.test(path);
+}

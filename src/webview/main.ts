@@ -7,7 +7,7 @@ import { groupFolders, toMermaid } from "../core/mermaid";
 import { PanZoom } from "./panZoom";
 import type { DiagramKind, Scope, View, ViewLevel, ViewNode } from "../core/view";
 import { showKey } from "./key";
-import { fadeLabels, lightUp, markBusy, paintClassDiagram, pointAt } from "./lightUp";
+import { fadeLabels, lightUp, markBusy, markCritical, paintClassDiagram, pointAt } from "./lightUp";
 import { addUmlIcons } from "./umlIcons";
 import { viewKey } from "./viewKey";
 import { PlanList } from "./planList";
@@ -93,6 +93,7 @@ async function draw(): Promise<void> {
       fadeLabels(diagram, done.view, patterns.focus);
       markFolders(done.view);
       markBusy(diagram, done.view);
+      markCritical(diagram, done.view);
       addUmlIcons(diagram, done.view);
       sizeToViewBox();
       if (!onScreen || viewKey(onScreen) !== viewKey(done.view)) panZoom.fit();
@@ -184,7 +185,7 @@ function showTrail({ kind, scope, flow }: View): void {
   element("trail").hidden = !scope;
   element("level-label").hidden = scope !== undefined || !(kind === "architecture" || kind === "dataflow");
   element("methods-label").hidden = scope?.kind !== "file" || !(kind === "architecture" || kind === "dataflow");
-  element("outside-label").hidden = kind === "flowchart";
+  for (const id of ["outside-label", "tests-label", "critical-label"]) element(id).hidden = kind === "flowchart";
   if (!scope) return;
   const steps = [createButton("link", "Project", () => navigate(undefined))];
   const parts = scope.path.split("/");
@@ -318,6 +319,10 @@ const methods = element<HTMLInputElement>("methods");
 methods.addEventListener("change", () => vscode.postMessage({ type: "setMethods", shown: methods.checked }));
 const outside = element<HTMLInputElement>("outside");
 outside.addEventListener("change", () => vscode.postMessage({ type: "setOutside", hidden: !outside.checked }));
+const tests = element<HTMLInputElement>("tests");
+tests.addEventListener("change", () => vscode.postMessage({ type: "setTests", hidden: tests.checked }));
+const critical = element<HTMLInputElement>("critical");
+critical.addEventListener("change", () => vscode.postMessage({ type: "setCritical", shown: critical.checked }));
 element("fit").addEventListener("click", () => (style === "diagram" ? panZoom : graph).fit());
 element("toggle-side").addEventListener("click", () => showSide(element("side").hidden));
 element("new-module").addEventListener("click", () => {

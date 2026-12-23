@@ -17,6 +17,7 @@ export const PAGE = `
   .legend i { width: 11px; height: 11px; }
   [hidden] { display: none !important; }
   #key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 5px 12px; font-size: smaller; border-top: 1px solid var(--vscode-panel-border, #8884); }
+  #key .critical-line { width: 22px; height: 4px; background: var(--critical); }
   #key svg { width: 17px; height: 17px; }
   #key .note { white-space: pre-wrap; color: var(--vscode-descriptionForeground); }
   #message { padding: 6px 12px; color: var(--vscode-foreground); background: var(--vscode-editorWidget-background); border-left: 3px solid var(--vscode-focusBorder); }
@@ -29,7 +30,7 @@ export const PAGE = `
   #trail-options { display: flex; flex-wrap: wrap; gap: 4px 16px; }
   #trail[hidden], #level-label[hidden], #methods-label[hidden] { display: none; }
   #trail [aria-current] { color: inherit; font-weight: 600; }
-  #trail input { vertical-align: -2px; margin: 0 4px 0 0; }
+  #trail input, header input { vertical-align: -2px; margin: 0 4px 0 0; }
   main { flex: 1; min-height: 0; display: flex; position: relative; }
   #selection, #module-form { position: absolute; padding: 10px; background: var(--vscode-editorWidget-background);
     border: 1px solid var(--vscode-editorWidget-border, #8888); }
@@ -75,13 +76,21 @@ export const PAGE = `
   #viewport.dragging { cursor: grabbing; }
   #diagram { width: max-content; transform-origin: 0 0; }
   #diagram svg { display: block; user-select: none; }
-  body { --lit: #ffc83d; }
-  body.vscode-light, body.vscode-high-contrast-light { --lit: #b35900; }
+  body { --lit: #ffc83d; --critical: #ff8c1a; }
+  body.vscode-light, body.vscode-high-contrast-light { --lit: #b35900; --critical: #d9480f; }
+  #diagram g.edge.critical { stroke: var(--critical); }
+  #diagram g.edge.critical path:not(.marker) { stroke-width: 4px; }
+  #diagram g.edge.critical:not(:has(path[stroke]:not(.marker))) .marker { fill: var(--critical); }
+  #diagram g.edgeLabel.critical rect { stroke: var(--critical); stroke-width: 2px; }
+  #diagram g.node.critical > :is(rect, polygon, circle, path):not(.uml-icon) { stroke: var(--critical) !important; stroke-width: 3px !important; }
+  #diagram .critical-step circle { fill: var(--critical); stroke: none; }
+  #diagram .critical-step text { fill: #000; font-size: 10px; font-weight: 700; }
+  body:is(.vscode-light, .vscode-high-contrast-light) #diagram .critical-step text { fill: #fff; }
   #diagram g.node, #diagram [data-folder] { cursor: pointer; }
   #diagram [data-folder]:hover > rect { stroke: var(--vscode-focusBorder) !important; stroke-width: 2px; }
   #diagram [data-folder]:hover text { text-decoration: underline; }
   #diagram.has-selection :is(g.edge, g.edgeLabel):not(.lit, .near, .pointed) { opacity: 0.15; }
-  #diagram.busy:not(.has-selection) :is(g.edge, g.edgeLabel):not(.changed, .pointed) { opacity: 0.22; }
+  #diagram.busy:not(.has-selection) :is(g.edge, g.edgeLabel):not(.changed, .pointed, .critical) { opacity: 0.22; }
   #diagram g.edge.pointed path:not(.marker) { stroke-width: 3px; }
   #diagram .lit { opacity: 1 !important; }
   #diagram g.node.lit { filter: drop-shadow(0 0 7px var(--lit)); }
@@ -105,6 +114,8 @@ export const PAGE = `
     <button id="show-diagram" type="button">Diagram</button><button id="show-graph" type="button">Graph</button>
   </span>
   <label id="level-label">Show <select id="level"><option value="folders">Folders</option><option value="files">Files</option></select></label>
+  <label id="tests-label"><input id="tests" type="checkbox"> Hide tests</label>
+  <label id="critical-label" title="The longest chain in this diagram where each box relies on the next. Tests are left out."><input id="critical" type="checkbox" checked> Critical path</label>
   <button id="fit" type="button">Fit</button>
   <button id="new-module" type="button">New module</button>
   <button id="toggle-side" type="button" aria-expanded="true" aria-controls="side">Plans <b id="plan-count">0</b>, Patterns <b id="pattern-count">0</b></button>

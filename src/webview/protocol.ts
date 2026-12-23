@@ -21,6 +21,8 @@ export type WebviewMessage =
   | { type: "showFlow"; id: string }
   | { type: "setOutside"; hidden: boolean }
   | { type: "setMethods"; shown: boolean }
+  | { type: "setTests"; hidden: boolean }
+  | { type: "setCritical"; shown: boolean }
   | { type: "openSource"; path: string; line: number; deleted?: boolean }
   | { type: "createModule"; name: string; path: string }
   | { type: "describeChange"; path: string }

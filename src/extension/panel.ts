@@ -5,7 +5,10 @@ import { checkPlan } from "../core/plans/check";
 import { PLANS_FOLDER, type PlanFile } from "../core/plans/planFile";
 import { commonFolder, isRelevantPath } from "../core/source";
 import { buildClassView, buildDataFlowView, buildFlowView, buildStructureView } from "../core/diagrams";
+import { criticalPath } from "../core/criticalPath";
+import { hideTests } from "../core/hideTests";
 import { mark } from "../core/mermaid";
+import { isTestPath } from "../core/roles";
 import type { GraphDiff } from "../core/model";
 import { buildView, DIAGRAM_KINDS, existingScope, type DiagramKind, type PlanView, type Scope, type View, type ViewLevel, type ViewOptions } from "../core/view";
 import type { Analyzer } from "../core/analyzers/analyzer";
@@ -44,6 +47,8 @@ export class ArchitecturePanel {
   private scope: Scope | undefined;
   private hideOutside = false;
   private showMethods = false;
+  private testsHidden = false;
+  private showCritical = true;
   private kind: DiagramKind = "architecture";
   private flowId: string | undefined;
   private disposed = false;
@@ -120,6 +125,12 @@ export class ArchitecturePanel {
       this.render();
     } else if (message.type === "setMethods") {
       this.showMethods = message.shown;
+      this.render();
+    } else if (message.type === "setTests") {
+      this.testsHidden = message.hidden;
+      this.render();
+    } else if (message.type === "setCritical") {
+      this.showCritical = message.shown;
       this.render();
     } else void this.changePlan(message);
   }
@@ -262,9 +273,12 @@ export class ArchitecturePanel {
     const notice = files.length === 0
       ? "No TypeScript, JavaScript or Python files found in this folder."
       : baseline === "ready" ? undefined : NOTICES[baseline];
-    const view = this.buildCurrentView(diff, {
+    const isInTests = this.scope !== undefined && isTestPath(this.scope.path);
+    const shownDiff = this.testsHidden && !isInTests && this.kind !== "flowchart" ? hideTests(diff) : diff;
+    const view = this.buildCurrentView(shownDiff, {
       level: this.level, hideOutside: this.hideOutside, showMethods: this.showMethods, ...(this.scope && { scope: this.scope }),
     }, this.plans.map((p) => ("plan" in p ? { ...p, check: checkPlan(p.plan, graph) } : p)));
+    if (this.showCritical) view.critical = criticalPath(view);
     const shownNotice = [notice, files.length > 0 ? view.notice : undefined].filter(Boolean).join(" ") || undefined;
     this.post({
       type: "render",

@@ -60,3 +60,30 @@ export function pointAt(diagram: Element, nodeId: string | undefined): void {
     if (part.dataset.id!.split("_").slice(1, 3).includes(nodeId)) part.classList.add("pointed");
   }
 }
+
+export function markCritical(diagram: Element, { nodes, critical = [] }: View): void {
+  const ids = critical.map((key) => nodes.findIndex((n) => n.key === key));
+  const steps = new Set(ids.slice(1).map((to, i) => `${ids[i]} ${to}`));
+  for (const part of diagram.querySelectorAll<SVGElement>(ARROW_PARTS)) {
+    const [, from, to] = part.dataset.id!.split("_");
+    if (steps.has(`${from!.slice(1)} ${to!.slice(1)}`)) part.classList.add("critical");
+  }
+  ids.forEach((id, i) => {
+    const box = diagram.querySelector<SVGGElement>(`g.node[data-id="n${id}"]`);
+    const shape = box?.querySelector<SVGGraphicsElement>("rect, polygon, path");
+    if (!box || !shape) return;
+    box.classList.add("critical");
+    const { x, y, height } = shape.getBBox();
+    const step = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    step.classList.add("critical-step");
+    step.setAttribute("transform", `translate(${x},${y + height})`);
+    const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    circle.setAttribute("r", "8");
+    const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    text.setAttribute("text-anchor", "middle");
+    text.setAttribute("y", "3.5");
+    text.textContent = String(i + 1);
+    step.append(circle, text);
+    box.append(step);
+  });
+}

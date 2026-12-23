@@ -40,7 +40,7 @@ export class GraphView {
   private readonly simulation: Simulation<GraphNode, GraphLink>;
   private readonly context: CanvasRenderingContext2D;
   private readonly reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  private colors = { text: "", line: "", node: "", background: "", font: "", lit: "" };
+  private colors = { text: "", line: "", node: "", background: "", font: "", lit: "", critical: "" };
   private x = 0;
   private y = 0;
   private scale = 1;
@@ -52,6 +52,7 @@ export class GraphView {
   private highlighted: ReadonlySet<string> | undefined;
 
   private selectedKey: string | undefined;
+  private critical: ReadonlyMap<string, number> = new Map();
   private press: { x: number; y: number; node: GraphNode | undefined } | undefined;
   private connecting: { from: GraphNode; x: number; y: number } | undefined;
   private placing = false;
@@ -75,6 +76,7 @@ export class GraphView {
     const shown = viewKey(view);
     if (shown !== this.shown) this.moved = false;
     this.shown = shown;
+    this.critical = new Map((view.critical ?? []).map((key, i) => [key, i]));
 
     const topology = JSON.stringify([view.nodes.map((n) => n.key), view.edges.map((e) => [e.from, e.to])]);
     if (topology === this.topology) {
@@ -128,8 +130,14 @@ export class GraphView {
       background: get("--vscode-editor-background", "#000"),
       font: get("--vscode-font-family", "sans-serif"),
       lit: get("--lit", "#ffc83d"),
+      critical: get("--critical", "#ff8c1a"),
     };
     this.changed();
+  }
+
+  private isCritical({ source, target }: GraphLink): boolean {
+    const at = this.critical.get(source.view.key);
+    return at !== undefined && this.critical.get(target.view.key) === at + 1;
   }
 
   private rebuild(view: View): void {
@@ -362,9 +370,10 @@ export class GraphView {
       const active = focus !== undefined && (source === focus || target === focus);
       const outside = focus !== undefined || !(inFocus(source) && inFocus(target));
       const isLit = source.view.key === this.selectedKey;
-      c.globalAlpha = active || isLit ? 1 : outside ? 0.08 : view.status === "unchanged" && !view.isPlanned ? 0.35 : 0.9;
-      c.strokeStyle = c.fillStyle = colorOf(view, isLit ? colors.lit : colors.line);
-      c.lineWidth = isLit ? 3 : active || view.status !== "unchanged" ? 1.8 : 1;
+      const isCritical = this.isCritical(link);
+      c.globalAlpha = active || isLit || (isCritical && !outside) ? 1 : outside ? 0.08 : view.status === "unchanged" && !view.isPlanned ? 0.35 : 0.9;
+      c.strokeStyle = c.fillStyle = colorOf(view, isLit ? colors.lit : isCritical ? colors.critical : colors.line);
+      c.lineWidth = isLit || isCritical ? 3 : active || view.status !== "unchanged" ? 1.8 : 1;
       if (isLit) this.glow(8);
       this.drawArrow(link);
       this.glow(0);
@@ -392,6 +401,8 @@ export class GraphView {
         c.stroke();
         this.drawIcon(n, n.view.role);
       }
+      const step = this.critical.get(n.view.key);
+      if (step !== undefined) this.drawStep(n, step);
       const isSelected = n.view.key === this.selectedKey;
       const isOutlined = n === focus || isSelected;
       if (isSelected) c.globalAlpha = 1;
@@ -420,6 +431,18 @@ export class GraphView {
     }
     c.globalAlpha = 1;
     this.drawConnecting();
+  }
+
+  private drawStep(n: GraphNode, step: number): void {
+    const { context: c, colors } = this;
+    const [x, y] = [n.x! - n.radius * 0.8, n.y! - n.radius * 0.8];
+    c.fillStyle = colors.critical;
+    c.beginPath();
+    c.arc(x, y, 7, 0, 2 * Math.PI);
+    c.fill();
+    c.fillStyle = "#000000";
+    c.font = `700 9px ${colors.font}`;
+    c.fillText(String(step + 1), x, y + 3);
   }
 
   private drawIcon(n: GraphNode, role: Role): void {

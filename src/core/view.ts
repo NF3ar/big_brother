@@ -76,6 +76,7 @@ export interface View {
   kind: DiagramKind;
   flow?: { id: string; name: string };
   notice?: string;
+  critical?: string[];
   level: ViewLevel;
   scope?: Scope;
   hasMethods?: boolean;
