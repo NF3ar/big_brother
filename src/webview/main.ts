@@ -7,7 +7,7 @@ import { groupFolders, toMermaid } from "../core/mermaid";
 import { PanZoom } from "./panZoom";
 import type { DiagramKind, Scope, View, ViewLevel, ViewNode } from "../core/view";
 import { showKey } from "./key";
-import { fadeLabels, lightUp, paintClassDiagram } from "./lightUp";
+import { fadeLabels, lightUp, markBusy, paintClassDiagram, pointAt } from "./lightUp";
 import { addUmlIcons } from "./umlIcons";
 import { viewKey } from "./viewKey";
 import { PlanList } from "./planList";
@@ -63,6 +63,13 @@ const patterns = new PatternList(element("patterns"), {
   openSource: (path, line, deleted) => vscode.postMessage({ type: "openSource", path, line, deleted }),
 });
 
+let pointedId: string | undefined;
+diagram.addEventListener("pointerover", (e) => {
+  const id = (e.target as Element).closest<SVGElement>("g.node")?.dataset.id;
+  if (id !== pointedId) pointAt(diagram, (pointedId = id));
+});
+diagram.addEventListener("pointerleave", () => pointAt(diagram, (pointedId = undefined)));
+
 type Style = "diagram" | "graph";
 let chosenStyle: Style = "diagram";
 let style: Style = "diagram";
@@ -85,6 +92,7 @@ async function draw(): Promise<void> {
       paintClassDiagram(diagram, done.view, patterns.focus);
       fadeLabels(diagram, done.view, patterns.focus);
       markFolders(done.view);
+      markBusy(diagram, done.view);
       addUmlIcons(diagram, done.view);
       sizeToViewBox();
       if (!onScreen || viewKey(onScreen) !== viewKey(done.view)) panZoom.fit();

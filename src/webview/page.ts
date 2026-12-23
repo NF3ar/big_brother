@@ -19,7 +19,7 @@ export const PAGE = `
   #key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 5px 12px; font-size: smaller; border-top: 1px solid var(--vscode-panel-border, #8884); }
   #key svg { width: 17px; height: 17px; }
   #key .note { white-space: pre-wrap; color: var(--vscode-descriptionForeground); }
-  #message { padding: 6px 12px; background: var(--vscode-inputValidation-infoBackground); }
+  #message { padding: 6px 12px; color: var(--vscode-foreground); background: var(--vscode-editorWidget-background); border-left: 3px solid var(--vscode-focusBorder); }
   #message.error { background: var(--vscode-inputValidation-errorBackground); }
   #message[hidden] { display: none; }
   [data-style="graph"] #viewport, [data-style="diagram"] #graph { display: none; }
@@ -80,7 +80,9 @@ export const PAGE = `
   #diagram g.node, #diagram [data-folder] { cursor: pointer; }
   #diagram [data-folder]:hover > rect { stroke: var(--vscode-focusBorder) !important; stroke-width: 2px; }
   #diagram [data-folder]:hover text { text-decoration: underline; }
-  #diagram.has-selection :is(g.edge, g.edgeLabel):not(.lit, .near) { opacity: 0.15; }
+  #diagram.has-selection :is(g.edge, g.edgeLabel):not(.lit, .near, .pointed) { opacity: 0.15; }
+  #diagram.busy:not(.has-selection) :is(g.edge, g.edgeLabel):not(.changed, .pointed) { opacity: 0.22; }
+  #diagram g.edge.pointed path:not(.marker) { stroke-width: 3px; }
   #diagram .lit { opacity: 1 !important; }
   #diagram g.node.lit { filter: drop-shadow(0 0 7px var(--lit)); }
   #diagram g.node.lit :is(rect, polygon, circle, path):not(.uml-icon) { stroke: var(--lit) !important; stroke-width: 3px !important; }

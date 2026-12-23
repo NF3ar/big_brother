@@ -1,6 +1,8 @@
 import { STATUS_STYLE } from "../core/mermaid";
 import type { View } from "../core/view";
 
+const ARROW_PARTS = '[data-id^="L_"], [data-id^="id_"]';
+
 export function lightUp(diagram: Element, nodeId: string | undefined): void {
   for (const part of diagram.querySelectorAll(".lit, .near")) part.classList.remove("lit", "near");
   diagram.classList.toggle("has-selection", nodeId !== undefined);
@@ -38,4 +40,23 @@ export function paintClassDiagram(diagram: Element, view: View, focus: ReadonlyS
   view.nodes.forEach((n, i) => {
     if (focus && !focus.has(n.key)) diagram.querySelector<SVGElement>(`g.node[data-id="n${i}"]`)!.style.opacity = "0.2";
   });
+}
+
+export const BUSY_ARROWS = 25;
+
+export function markBusy(diagram: Element, view: View): void {
+  diagram.classList.toggle("busy", view.kind !== "flowchart" && view.edges.length > BUSY_ARROWS);
+  const changed = new Set(view.edges.filter((e) => e.status !== "unchanged" || e.isPlanned).map((e) => JSON.stringify([e.from, e.to])));
+  for (const part of diagram.querySelectorAll<SVGElement>(ARROW_PARTS)) {
+    const [, from, to] = part.dataset.id!.split("_").map((x) => view.nodes[Number(x.slice(1))]?.key);
+    if (changed.has(JSON.stringify([from, to]))) part.classList.add("changed");
+  }
+}
+
+export function pointAt(diagram: Element, nodeId: string | undefined): void {
+  for (const part of diagram.querySelectorAll(".pointed")) part.classList.remove("pointed");
+  if (nodeId === undefined) return;
+  for (const part of diagram.querySelectorAll<SVGElement>(ARROW_PARTS)) {
+    if (part.dataset.id!.split("_").slice(1, 3).includes(nodeId)) part.classList.add("pointed");
+  }
 }

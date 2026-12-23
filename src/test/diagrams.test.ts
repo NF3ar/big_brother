@@ -213,10 +213,19 @@ test("structure chart: many arrows also lead to the simpler chart", () => {
   }
   const view = buildStructureView(diff(files), whole);
   assert.deepEqual([view.nodes.map((n) => n.label), view.notice?.slice(0, 28)], [["p0", "p1"], "Too many functions and files"]);
+  const inside = buildStructureView(diff(files), within("folder", "p0"));
+  assert.deepEqual(inside.nodes.filter((n) => n.isOutside).map((n) => n.label), ["p1"]);
+  assert.equal(inside.nodes.filter((n) => !n.isOutside).length, 8);
 });
 
 test("every type of box has its own look", () => {
   const looks = Object.values(ROLES).map((r) => r.icon + r.color);
   assert.equal(new Set(looks).size, looks.length);
   assert.ok(Object.values(ROLES).every((r) => /^M[\d.,\s\-a-zA-Z]+$/.test(r.icon)));
+});
+
+test("a structure chart with many starting points runs left to right", () => {
+  const files = (count: number): Files => ({ "a.ts": Array.from({ length: count }, (_, i) => `export function f${i}() { end(); }`).join("\n") + "\nfunction end() {}" });
+  assert.match(toMermaid(buildStructureView(diff(files(8)), whole)), /^flowchart TD/);
+  assert.match(toMermaid(buildStructureView(diff(files(9)), whole)), /^flowchart LR/);
 });

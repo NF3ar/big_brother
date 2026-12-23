@@ -37,7 +37,8 @@ export function addUmlIcons(diagram: Element, view: View): void {
     const icon = iconPath(n.role);
     icon.classList.add("uml-icon");
     if (n.status !== "unchanged") icon.setAttribute("stroke", "#ffffff");
-    const left = isRound ? x + CORNER.margin + 3 : x + width - CORNER.size - CORNER.margin;
+    const sides = view.kind === "structure" && n.isOutside ? 8 : 0;
+    const left = isRound ? x + CORNER.margin + 3 : x + width - CORNER.size - CORNER.margin - sides;
     const top = isRound ? y + (height - CORNER.size) / 2 : y + CORNER.margin;
     icon.setAttribute("transform", `translate(${left},${top}) scale(${CORNER.size / ICON_SIZE})`);
     box.append(icon);

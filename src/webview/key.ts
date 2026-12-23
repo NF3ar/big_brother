@@ -2,6 +2,7 @@ import { groupRole } from "../core/mermaid";
 import { ROLES } from "../core/roles";
 import type { DiagramKind, View } from "../core/view";
 import { create } from "./dom";
+import { BUSY_ARROWS } from "./lightUp";
 import { iconElement } from "./umlIcons";
 
 const NOTES: Partial<Record<DiagramKind, string>> = {
@@ -18,7 +19,8 @@ export function showKey(element: HTMLElement, view: View): void {
     item.append(iconElement(role), ROLES[role].label);
     return item;
   });
-  const note = NOTES[view.kind];
+  const isBusy = view.kind !== "flowchart" && view.edges.length > BUSY_ARROWS;
+  const note = [NOTES[view.kind], isBusy ? "Point at a box to see its arrows" : undefined].filter(Boolean).join("   ");
   element.replaceChildren(...items, ...(note ? [create("span", "note", note)] : []));
   element.hidden = element.childElementCount === 0;
 }

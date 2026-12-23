@@ -8,8 +8,8 @@ import {
 } from "./view";
 
 const DRAWING_LIMIT = 120;
-const CHART_BOXES = 60;
-const CHART_ARROWS = 90;
+const CHART_BOXES = 40;
+const CHART_ARROWS = 45;
 const LISTED = 3;
 const SIGN: Record<Visibility, ViewMember["sign"]> = { public: "+", protected: "#", private: "-" };
 
@@ -115,12 +115,13 @@ export function buildStructureView(diff: GraphDiff, options: ViewOptions, plans:
     const isCode = c.kind === "function" || c.kind === "method";
     return { key: id, label: isCode ? `${c.name}()` : c.name, path: c.path, source: { path: c.path, line: c.line }, role: symbolRole(c), ...(isCode && { flow: id }) };
   };
-  const byFile = placer("files", undefined);
-  const byFolder = placer("folders", undefined);
+  const simplified = (byPath: (path: string) => Place) => (id: string) => byPath(pathOf(id));
   const levels: { place: (id: string) => Place; notice?: string }[] = [
     { place: detailed },
-    { place: (id) => byFile(pathOf(id)), notice: "Too many functions to read in one chart, so this shows files. Choose a folder or file to see its functions." },
-    { place: (id) => byFolder(pathOf(id)), notice: "Too many functions and files to read in one chart, so this shows folders. Choose one to see more." },
+    { place: simplified(placer("files", scope)), notice: scope
+      ? "Too many functions to read in one chart, so this shows files and folders. Open one to see its functions."
+      : "Too many functions to read in one chart, so this shows files. Choose a folder or file to see its functions." },
+    ...(scope ? [] : [{ place: simplified(placer("folders", undefined)), notice: "Too many functions and files to read in one chart, so this shows folders. Choose one to see more." }]),
   ];
   const isReadable = (place: (id: string) => Place) => {
     const pairs = relevant.map((u) => [place(u.from).key, place(u.to).key]).filter(([from, to]) => from !== to);

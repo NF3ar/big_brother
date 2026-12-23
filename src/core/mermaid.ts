@@ -30,7 +30,7 @@ export function groupFolders(view: View): (string | undefined)[] {
 export function toMermaid(view: View, focus?: ReadonlySet<string>): string {
   if (view.kind === "classes") return toClassDiagram(view);
   const ids = new Map(view.nodes.map((n, i) => [n.key, `n${i}`]));
-  const lines = [`flowchart ${view.kind === "structure" || view.kind === "flowchart" ? "TD" : "LR"}`];
+  const lines = [`flowchart ${view.kind === "flowchart" || (view.kind === "structure" && !isWide(view)) ? "TD" : "LR"}`];
 
   const groups = new Map<string | undefined, ViewNode[]>();
   for (const n of view.nodes) groups.set(n.group, [...(groups.get(n.group) ?? []), n]);
@@ -86,6 +86,13 @@ export function toMermaid(view: View, focus?: ReadonlySet<string>): string {
       if (group.length > 0 && full) lines.push(`  linkStyle ${group.join(",")} ${full}`);
     }
   }
+}
+
+const SIDE_BY_SIDE = 8;
+
+function isWide(view: View): boolean {
+  const called = new Set(view.edges.map((e) => e.to));
+  return view.nodes.filter((n) => !called.has(n.key)).length > SIDE_BY_SIDE;
 }
 
 const MEMBER_LIMIT = 70;

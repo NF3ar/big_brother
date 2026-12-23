@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
 import type { View } from "../core/view";
-import { fadeLabels, lightUp } from "../webview/lightUp";
+import { fadeLabels, lightUp, markBusy, pointAt } from "../webview/lightUp";
 
 test("lights up the selected box and only the arrows that start from it", () => {
   const { window } = new JSDOM(`<svg>
@@ -32,4 +32,21 @@ test("fades the whole label of an arrow outside the selected pattern", () => {
   assert.deepEqual(faded(), ["", ""]);
   fadeLabels(svg, view, new Set(["a", "b"]));
   assert.deepEqual(faded(), ["", "0.2"]);
+});
+
+test("a busy diagram keeps changed arrows apart, and pointing at a box finds its arrows", () => {
+  const nodes = Array.from({ length: 30 }, (_, i) => ({ key: `k${i}` }));
+  const edges = nodes.slice(1).map((n, i) => ({ from: "k0", to: n.key, status: i === 4 ? "added" : "unchanged" }));
+  const { window } = new JSDOM(`<div>${edges.map((_, i) => `<g data-id="L_n0_n${i + 1}_0"></g>`).join("")}</div>`);
+  const diagram = window.document.querySelector("div")!;
+  const having = (name: string) => [...diagram.querySelectorAll<HTMLElement>(`.${name}`)].map((e) => e.dataset.id);
+  markBusy(diagram, { kind: "structure", nodes, edges } as unknown as View);
+  assert.ok(diagram.classList.contains("busy"));
+  assert.deepEqual(having("changed"), ["L_n0_n5_0"]);
+  pointAt(diagram, "n2");
+  assert.deepEqual(having("pointed"), ["L_n0_n2_0"]);
+  pointAt(diagram, undefined);
+  assert.deepEqual(having("pointed"), []);
+  markBusy(diagram, { kind: "structure", nodes, edges: edges.slice(0, 5) } as unknown as View);
+  assert.ok(!diagram.classList.contains("busy"));
 });
