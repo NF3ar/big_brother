@@ -45,14 +45,14 @@ HTTP routes are read from Express, FastAPI, Flask, Django and Django REST framew
 
 You need [VS Code](https://code.visualstudio.com/) 1.100 or later and git. Big Brother is not on the VS Code Marketplace, so you install it from a file.
 
-1. Get `big-brother-0.1.0.vsix`: download it from this repository's **Releases** page, or [build it yourself](#build-the-installable-file).
+1. Get `big-brother-0.2.0.vsix`: download it from this repository's **Releases** page, or [build it yourself](#build-the-installable-file).
 2. In VS Code, open the Command Palette (**Cmd+Shift+P** on macOS, **Ctrl+Shift+P** on Windows and Linux) and run **Extensions: Install from VSIX...**
 3. Choose the file you downloaded.
 
 Or install it from a terminal:
 
 ```sh
-code --install-extension big-brother-0.1.0.vsix
+code --install-extension big-brother-0.2.0.vsix
 ```
 
 To update, install the newer file the same way. To remove it, find **Big Brother** in the Extensions view and choose **Uninstall**.
@@ -60,10 +60,10 @@ To update, install the newer file the same way. To remove it, find **Big Brother
 ## Getting started
 
 1. Open the project you want to watch. Colors need a git repository with at least one commit.
-2. Open the Command Palette and run **Big Brother: Open Architecture**.
+2. Click the **Big Brother** icon (an eye) in the Activity Bar. You can also open the Command Palette and run **Big Brother: Open Architecture**.
 3. Let an agent work on the project, or edit a file and save it, and watch the diagram change.
 
-If the command is missing, check that you have trusted the folder. The extension is off in Restricted Mode.
+If the icon or command does nothing or is missing, check that you have trusted the folder. The extension is off in Restricted Mode.
 
 ## Planning work for an agent
 
@@ -107,7 +107,7 @@ To try your changes, open this folder in VS Code and press **F5**. A second wind
 npm run package
 ```
 
-This creates `big-brother-0.1.0.vsix` in this folder.
+This creates `big-brother-0.2.0.vsix` in this folder.
 
 ### Commands and folders
 

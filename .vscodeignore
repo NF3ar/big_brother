@@ -4,3 +4,4 @@
 !dist/extension.js
 !dist/webview.js
 !dist/*.wasm
+!media/icon.svg

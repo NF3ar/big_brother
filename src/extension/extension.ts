@@ -7,8 +7,16 @@ import { ArchitecturePanel } from "./panel";
 export function activate(context: vscode.ExtensionContext): void {
   const log = vscode.window.createOutputChannel("Big Brother", { log: true });
   let analyzers: Promise<Analyzer[]> | undefined;
+  const start = vscode.window.createTreeView("bigBrother.start", {
+    treeDataProvider: { getChildren: () => [], getTreeItem: (item: vscode.TreeItem) => item },
+  });
+  const openWhenVisible = (visible: boolean) => {
+    if (visible && vscode.workspace.workspaceFolders?.length) void vscode.commands.executeCommand("bigBrother.open");
+  };
   context.subscriptions.push(
     log,
+    start,
+    start.onDidChangeVisibility((e) => openWhenVisible(e.visible)),
     vscode.commands.registerCommand("bigBrother.open", async () => {
       const folder = vscode.workspace.workspaceFolders?.[0];
       if (!folder) {
@@ -20,6 +28,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("bigBrother.refresh", () => ArchitecturePanel.current?.refresh()),
     { dispose: () => ArchitecturePanel.current?.dispose() },
   );
+  openWhenVisible(start.visible);
 }
 
 async function loadAnalyzers(extension: vscode.Uri, log: vscode.LogOutputChannel): Promise<Analyzer[]> {

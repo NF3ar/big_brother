@@ -2,7 +2,7 @@
   "name": "big-brother",
   "displayName": "Big Brother",
   "description": "Live architecture diagram of your project, colored by what changed since the last commit.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "big-brother-local",
   "private": true,
   "engines": {
@@ -31,6 +31,35 @@
         "command": "bigBrother.refresh",
         "title": "Refresh",
         "category": "Big Brother"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "bigBrother",
+          "title": "Big Brother",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "bigBrother": [
+        {
+          "id": "bigBrother.start",
+          "name": "Architecture"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "bigBrother.start",
+        "when": "workspaceFolderCount != 0",
+        "contents": "The architecture diagram opens in the editor area.\n[Show Diagram](command:bigBrother.open)\n[Refresh](command:bigBrother.refresh)\nColors show what changed since the last commit: green added, blue modified, red deleted."
+      },
+      {
+        "view": "bigBrother.start",
+        "when": "workspaceFolderCount == 0",
+        "contents": "Open a folder to see its architecture.\n[Open Folder](command:vscode.openFolder)"
       }
     ]
   },
