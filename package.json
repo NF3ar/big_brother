@@ -5,6 +5,11 @@
   "version": "0.6.0",
   "publisher": "big-brother-local",
   "private": true,
+  "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NF3ar/big_brother.git"
+  },
   "engines": {
     "vscode": "^1.100.0"
   },
@@ -69,7 +74,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test src/test/*.test.ts",
     "check": "npm run typecheck && npm test && npm run build -- --production",
-    "package": "npm run build -- --production && npx --yes @vscode/vsce@3.2.2 package --no-dependencies --allow-missing-repository --skip-license"
+    "package": "npm run build -- --production && npx --yes @vscode/vsce@3.2.2 package --no-dependencies --skip-license"
   },
   "devDependencies": {
     "@types/d3-force": "^3.0.10",

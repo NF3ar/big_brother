@@ -5,3 +5,4 @@
 !dist/webview.js
 !dist/*.wasm
 !media/icon.svg
+!media/icon.png

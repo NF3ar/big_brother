@@ -11,17 +11,7 @@ It reads your code, draws how the pieces connect, and colors what changed since 
 | Blue | `[~]` | Modified |
 | Red | `[-]` | Deleted |
 
-```mermaid
-flowchart LR
-  web["web/client.ts"] -->|"http"| server["api/server.py"]
-  server -->|"instantiates"| checkout["[~] services/checkout.py"]:::modified
-  checkout -->|"calls"| users["data/users.py"]
-  checkout -->|"[+] calls"| refunds["[+] services/refunds.py"]:::added
-  server -.->|"[-] calls"| legacy["[-] services/legacy.py"]:::deleted
-  classDef added fill:#1a7f37,stroke:#2ea043,color:#ffffff
-  classDef modified fill:#0969da,stroke:#388bfd,color:#ffffff
-  classDef deleted fill:#b62324,stroke:#f85149,color:#ffffff,stroke-dasharray:5 5
-```
+![Architecture view of a small shop: refunds.py is green because it was added, checkout.py and server.py are blue because they changed, and legacy.py is red because it was deleted](media/screenshots/architecture.png)
 
 It works with any agent, and with your own edits, because it only watches files.
 
@@ -33,7 +23,7 @@ It works with any agent, and with your own edits, because it only watches files.
   - **Flowchart:** the steps, decisions, loops and errors inside one function or method.
   - **Data flow (DFD):** what data moves between your code, its data stores and outside services.
   - **Structure chart:** which functions call which, from the top down, with what goes in and comes back.
-- **Types at a glance.** Files, folders, tests, classes, interfaces, functions and methods each have their own UML-style icon and outline color, with a key at the bottom. The fill color always means a change.
+- **Types at a glance.** Files, folders, tests, classes, interfaces, functions and methods each have their own UML-style icon and outline color, with a key at the bottom. Folders stand out with a solid tab and a bold name. A green, blue or red fill always means a change.
 - **Follow the arrows.** Click a box to light it up, together with the arrows that start from it. Arrows that have nothing to do with it fade. In busy diagrams, arrows stay faint until you point at a box.
 - **See the critical path.** The longest chain of boxes that rely on each other is drawn in orange and numbered. Tests don't count, and boxes that depend on each other in a circle count as one step. It shows structure, not speed or importance. Untick **Critical path** to turn it off.
 - **Hide tests.** Tick **Hide tests** to leave out test files and folders in every view except flowcharts.
@@ -42,6 +32,20 @@ It works with any agent, and with your own edits, because it only watches files.
 - **Design patterns.** Finds Singleton, Adapter, Factory, Observer/Event, Repository, Dependency Injection and Layered, each with its evidence and a confidence level.
 - **Plans.** Draw a new module or pick existing code to change, describe what you need, and hand it to an agent. Big Brother then checks whether the files and connections you asked for exist.
 - **Deleted code.** Open the last committed version of a file that is gone.
+
+## Screenshots
+
+**UML classes:** a new class, and what it is connected to.
+
+![UML class diagram with the new Refunds class in green, the changed Checkout class in blue and the deleted LegacyInvoice class in red](media/screenshots/classes.png)
+
+**Flowchart:** what changed inside one method.
+
+![Flowchart of Checkout.buy, with the new try step and the new timeout handling in green](media/screenshots/flowchart.png)
+
+**Data flow:** what data moves where, including to outside services.
+
+![Data flow diagram from the web client through the server and checkout to the user repository and Stripe](media/screenshots/dataflow.png)
 
 ## Supported languages
 
