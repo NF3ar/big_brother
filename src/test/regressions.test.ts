@@ -101,7 +101,7 @@ test("a file that is nested too deeply does not stop the others", () => {
     const graph = build(files);
     assert.ok(graph.components.has("a.ts#a"));
     const node = buildView(diffGraphs(graph, undefined), { level: "files" }).nodes.find((n) => n.key === path)!;
-    assert.equal(nodeText(node), `${path} (too complex to analyze)`);
+    assert.equal(nodeText(node), `${path.endsWith(".py") ? "PY" : "TS"} ${path} (too complex to analyze)`);
   }
 });
 
@@ -109,8 +109,8 @@ test("adding the first method or deleting the last leaves the class uncolored", 
   const pairs = [["a.ts", "class A { x=1; }", "class A { x=1; m(){} }"], ["a.py", "class A:\n  x = 1", "class A:\n  x = 1\n  def m(self): ..."]] as const;
   for (const [path, without, withOne] of pairs) {
     const scope: Scope = { kind: "file", path };
-    assert.deepEqual(labels(view({ [path]: withOne }, { [path]: without }, scope, true)), ["A", "[+] A.m() added"]);
-    assert.deepEqual(labels(view({ [path]: without }, { [path]: withOne }, scope, true)), ["A", "[-] A.m() deleted"]);
+    assert.deepEqual(labels(view({ [path]: withOne }, { [path]: without }, scope, true)), ["Ⓒ A", "[+] ⓜ A.m() added"]);
+    assert.deepEqual(labels(view({ [path]: without }, { [path]: withOne }, scope, true)), ["Ⓒ A", "[-] ⓜ A.m() deleted"]);
   }
 });
 
@@ -155,10 +155,10 @@ test("aliases from referenced tsconfig files are followed for the files they cov
 test("a changed or broken file never looks untouched from inside", () => {
   const scope: Scope = { kind: "file", path: "a.ts" };
   const base = { "a.ts": "export const x = 1; function f() {}" };
-  assert.deepEqual(labels(view({ "a.ts": "export const x = 2; function f() {}" }, base, scope)), ["[~] (top-level code) modified", "f()"]);
+  assert.deepEqual(labels(view({ "a.ts": "export const x = 2; function f() {}" }, base, scope)), ["[~] ▤ (top-level code) modified", "ⓕ f()"]);
   assert.ok(labels(view({ "a.ts": "function f({" }, base, scope)).some((l) => l.includes("(syntax error)")));
-  assert.deepEqual(labels(view(base, base, scope)), ["f()"]);
-  assert.deepEqual(labels(view({ "a.ts": "function f() {}" }, {}, scope)), ["[+] f() added"]);
+  assert.deepEqual(labels(view(base, base, scope)), ["ⓕ f()"]);
+  assert.deepEqual(labels(view({ "a.ts": "function f() {}" }, {}, scope)), ["[+] ⓕ f() added"]);
 });
 
 test("a built module is marked on its files instead of drawn again", () => {

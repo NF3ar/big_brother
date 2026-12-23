@@ -1,48 +1,19 @@
 import ts from "typescript";
 import { hashText } from "../source";
 import type { ConstructorParameterFact, DesignFacts, ExportFact, FieldFact, MethodFact, TypeFact, TypeRef } from "./analyzer";
+import type { Signature, Visibility } from "../model";
 import type { Binding } from "./typescript";
+import { typeReader } from "./typescriptTypes";
 
 type Callable = ts.MethodDeclaration | ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression;
 
 export function designFacts(file: ts.SourceFile, bindings: ReadonlyMap<string, Binding>): DesignFacts {
   const facts: DesignFacts = { types: [], functions: [], instances: [], exports: [], constructions: [] };
-  const localTypes = new Set<string>();
-  for (const s of file.statements) {
-    if (ts.isClassDeclaration(s) || ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s)) {
-      localTypes.add(s.name?.text ?? "default");
-    }
-  }
+  const { localTypes, refOf, constructed, heldType } = typeReader(file, bindings);
 
   const lineOf = (node: ts.Node) => file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1;
   const hashOf = (node: ts.Node) => hashText(node.getText(file));
 
-  const refOf = (name: ts.Node | undefined): TypeRef | undefined => {
-    if (!name) return undefined;
-    if (ts.isIdentifier(name)) {
-      const binding = bindings.get(name.text);
-      if (binding) return { name: binding.symbol ?? "default", specifier: binding.specifier };
-      return localTypes.has(name.text) ? { name: name.text } : undefined;
-    }
-    const [owner, member] = ts.isQualifiedName(name)
-      ? [name.left, name.right]
-      : ts.isPropertyAccessExpression(name) ? [name.expression, name.name] : [];
-    if (!owner || !member || !ts.isIdentifier(owner)) return undefined;
-    const binding = bindings.get(owner.text);
-    return binding && !binding.symbol ? { name: member.text, specifier: binding.specifier } : undefined;
-  };
-  const constructed = (e: ts.Expression | undefined) => (e && ts.isNewExpression(e) ? refOf(e.expression) : undefined);
-
-  const heldType = (node: ts.TypeNode | undefined): TypeRef | undefined => {
-    if (!node) return undefined;
-    if (ts.isParenthesizedTypeNode(node)) return heldType(node.type);
-    if (ts.isUnionTypeNode(node)) {
-      const real = node.types.filter((t) => t.kind !== ts.SyntaxKind.UndefinedKeyword &&
-        !(ts.isLiteralTypeNode(t) && t.literal.kind === ts.SyntaxKind.NullKeyword));
-      return real.length === 1 ? heldType(real[0]) : undefined;
-    }
-    return ts.isTypeReferenceNode(node) ? refOf(node.typeName) : undefined;
-  };
   const mentionedTypes = (node: ts.TypeNode | undefined): TypeRef[] => {
     const found: TypeRef[] = [];
     const visit = (n: ts.Node): void => {
@@ -52,6 +23,28 @@ export function designFacts(file: ts.SourceFile, bindings: ReadonlyMap<string, B
     };
     if (node) visit(node);
     return found;
+  };
+
+  const typeTextOf = (node: ts.TypeNode | undefined) => node?.getText(file).replace(/\s+/g, " ");
+  const heldTypes = (node: ts.TypeNode | undefined): TypeRef[] => {
+    if (!node || ts.isFunctionTypeNode(node)) return [];
+    const own = ts.isTypeReferenceNode(node) ? refOf(node.typeName) : undefined;
+    const inner: TypeRef[] = [];
+    ts.forEachChild(node, (c) => void (ts.isTypeNode(c) && inner.push(...heldTypes(c))));
+    return [...(own ? [own] : []), ...inner];
+  };
+  const details = (node: ts.TypeNode | undefined, member: ts.Node): Pick<FieldFact, "typeText" | "visibility" | "mentions"> => {
+    const typeText = typeTextOf(node);
+    const mentions = heldTypes(node);
+    return { visibility: visibilityOf(member), ...(typeText && { typeText }), ...(mentions.length > 0 && { mentions }) };
+  };
+  const signatureOf = (callable: ts.SignatureDeclaration & { body?: ts.Node }): Signature => {
+    const declared = typeTextOf(callable.type)?.replace(/^Promise<(.*)>$/, "$1");
+    const gives = declared && !/^(?:void|undefined|never)$|^asserts /.test(declared) ? declared : undefined;
+    return {
+      takes: callable.parameters.filter((p) => p.name.getText(file) !== "this").map((p) => p.name.getText(file).replace(/\s+/g, " ")),
+      ...(gives && { gives }), ...(!callable.type && callable.body && returnsValue(callable.body) && { hasResult: true }),
+    };
   };
 
   const returnedInstances = (callable: Callable): TypeRef[] => {
@@ -85,6 +78,9 @@ export function designFacts(file: ts.SourceFile, bindings: ReadonlyMap<string, B
     name, line,
     isStatic: has(member, ts.SyntaxKind.StaticKeyword),
     isPublic: isPublic(member),
+    visibility: visibilityOf(member),
+    ...(has(member, ts.SyntaxKind.AbstractKeyword) && { isAbstract: true }),
+    signature: signatureOf(callable),
     creates: returnedInstances(callable),
     parameterTypes: callable.parameters.flatMap((p) => mentionedTypes(p.type)),
     resultTypes: mentionedTypes(callable.type),
@@ -104,10 +100,10 @@ export function designFacts(file: ts.SourceFile, bindings: ReadonlyMap<string, B
           const type = heldType(p.type);
           const isStored = ts.isParameterPropertyDeclaration(p, member);
           const fact = { name: p.name.getText(file), line: lineOf(p), isStored, ...(type && { type }) };
-          if (isStored) fields.set(fact.name, { name: fact.name, line: fact.line, isStatic: false, ...(type && { type }) });
+          if (isStored) fields.set(fact.name, { name: fact.name, line: fact.line, isStatic: false, ...(type && { type }), ...details(p.type, p) });
           return fact;
         });
-      } else if (ts.isMethodDeclaration(member) && member.body) {
+      } else if (ts.isMethodDeclaration(member) && (member.body || has(member, ts.SyntaxKind.AbstractKeyword))) {
         methods.push(methodFact(member.name.getText(file), lineOf(member), member, member));
       } else if (ts.isPropertyDeclaration(member)) {
         const name = member.name.getText(file);
@@ -117,7 +113,10 @@ export function designFacts(file: ts.SourceFile, bindings: ReadonlyMap<string, B
           continue;
         }
         const type = heldType(member.type) ?? constructed(value);
-        fields.set(name, { name, line: lineOf(member), isStatic: has(member, ts.SyntaxKind.StaticKeyword), ...(type && { type }) });
+        fields.set(name, {
+          name, line: lineOf(member), isStatic: has(member, ts.SyntaxKind.StaticKeyword), ...(type && { type }),
+          ...details(member.type, member), ...(constructed(value) && { isCreated: true }),
+        });
       }
     }
 
@@ -130,9 +129,10 @@ export function designFacts(file: ts.SourceFile, bindings: ReadonlyMap<string, B
           const parameter = ts.isIdentifier(n.right) && insideConstructor(n)
             ? parameters.find((p) => p.name === (n.right as ts.Identifier).text) : undefined;
           if (parameter) parameter.isStored = true;
-          const type = parameter?.type ?? constructed(n.right);
+          const made = constructed(n.right);
+          const type = parameter?.type ?? made;
           const field = fields.get(fieldName) ?? { name: fieldName, line: lineOf(n), isStatic: onClass };
-          fields.set(fieldName, { ...field, ...(type && !field.type && { type }) });
+          fields.set(fieldName, { ...field, ...(type && !field.type && { type }), ...(made && { isCreated: true }) });
         }
       }
       ts.forEachChild(n, visit);
@@ -153,13 +153,16 @@ export function designFacts(file: ts.SourceFile, bindings: ReadonlyMap<string, B
 
   const interfaceFact = (node: ts.InterfaceDeclaration | ts.TypeAliasDeclaration, members: readonly ts.TypeElement[]): TypeFact => ({
     name: node.name.text, kind: "interface", line: lineOf(node), hash: hashOf(node),
-    isAbstract: true, isExported: isExported(node), controlsCreation: false, decorators: [], parameters: [], fields: [],
+    isAbstract: true, isExported: isExported(node), controlsCreation: false, decorators: [], parameters: [],
+    fields: members.filter(ts.isPropertySignature).filter((m) => !(m.type && ts.isFunctionTypeNode(m.type)))
+      .map((m) => ({ name: m.name.getText(file), line: lineOf(m), isStatic: false, ...details(m.type, m) })),
     bases: ts.isInterfaceDeclaration(node)
       ? (node.heritageClauses ?? []).flatMap((c) => c.types).flatMap((t) => refOf(t.expression) ?? []) : [],
     methods: members
       .filter((m) => ts.isMethodSignature(m) || (ts.isPropertySignature(m) && m.type !== undefined && ts.isFunctionTypeNode(m.type)))
       .map((m) => ({
-        name: m.name!.getText(file), line: lineOf(m), isStatic: false, isPublic: true,
+        name: m.name!.getText(file), line: lineOf(m), isStatic: false, isPublic: true, isAbstract: true,
+        signature: signatureOf(ts.isMethodSignature(m) ? m : (m as ts.PropertySignature).type as ts.FunctionTypeNode),
         creates: [], parameterTypes: [], resultTypes: [], delegatesTo: [], addsTo: [], notifies: [],
       })),
   });
@@ -174,7 +177,7 @@ export function designFacts(file: ts.SourceFile, bindings: ReadonlyMap<string, B
     } else if (ts.isInterfaceDeclaration(s)) facts.types.push(interfaceFact(s, s.members));
     else if (ts.isTypeAliasDeclaration(s) && ts.isTypeLiteralNode(s.type)) facts.types.push(interfaceFact(s, s.type.members));
     else if (ts.isFunctionDeclaration(s) && s.body) {
-      facts.functions.push({ name: s.name?.text ?? "default", line: lineOf(s), hash: hashOf(s), creates: returnedInstances(s) });
+      facts.functions.push({ name: s.name?.text ?? "default", line: lineOf(s), hash: hashOf(s), signature: signatureOf(s), creates: returnedInstances(s) });
       if (isDefault) facts.exports.push({ exported: "default", name: s.name?.text ?? "default" });
     } else if (ts.isVariableStatement(s)) {
       for (const d of s.declarationList.declarations) {
@@ -182,7 +185,7 @@ export function designFacts(file: ts.SourceFile, bindings: ReadonlyMap<string, B
         const value = d.initializer;
         const name = d.name.text;
         if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) {
-          facts.functions.push({ name, line: lineOf(d), hash: hashOf(d), creates: returnedInstances(value) });
+          facts.functions.push({ name, line: lineOf(d), hash: hashOf(d), signature: signatureOf(value), creates: returnedInstances(value) });
         } else if (ts.isClassExpression(value)) {
           localTypes.add(name);
           facts.types.push(classFact(value, name, exported));
@@ -301,6 +304,19 @@ function fieldUse(callable: Callable): Pick<MethodFact, "delegatesTo" | "addsTo"
     delegatesTo: [...delegatesTo], addsTo: [...addsTo],
     notifies: [...notifies].map(([field, direct]) => ({ field, direct })),
   };
+}
+
+function returnsValue(body: ts.Node): boolean {
+  if (!ts.isBlock(body)) return !ts.isCallExpression(body);
+  const visit = (n: ts.Node): boolean =>
+    (ts.isReturnStatement(n) && n.expression !== undefined) || (!ts.isFunctionLike(n) && !ts.isClassLike(n) && ts.forEachChild(n, visit) === true);
+  return visit(body);
+}
+
+function visibilityOf(node: ts.Node): Visibility {
+  const name = (node as ts.NamedDeclaration).name;
+  if (has(node, ts.SyntaxKind.PrivateKeyword) || (name && ts.isPrivateIdentifier(name))) return "private";
+  return has(node, ts.SyntaxKind.ProtectedKeyword) ? "protected" : "public";
 }
 
 function has(node: ts.Node, kind: ts.SyntaxKind): boolean {

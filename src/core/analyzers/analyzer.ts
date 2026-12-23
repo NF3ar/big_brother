@@ -1,4 +1,5 @@
-import type { RelationKind } from "../model";
+import type { ExternalKind, RelationKind, Signature, Visibility } from "../model";
+import type { FlowBody } from "../flow/flow";
 import type { FileSource } from "../source";
 
 export interface SymbolFact {
@@ -33,6 +34,7 @@ export interface LocalUseFact extends Owned {
 export interface MemberCallFact extends Owned {
   method: string;
   field?: string;
+  on?: TypeRef;
   fromBase?: boolean;
   line: number;
 }
@@ -81,6 +83,18 @@ export interface FieldFact {
   line: number;
   isStatic: boolean;
   type?: TypeRef;
+  typeText?: string;
+  visibility?: Visibility;
+  isCreated?: boolean;
+  mentions?: TypeRef[];
+}
+
+export interface ContactFact extends Owned {
+  kind: ExternalKind;
+  name: string;
+  data?: string;
+  direction?: "in" | "out";
+  line: number;
 }
 
 export interface MethodFact {
@@ -88,6 +102,9 @@ export interface MethodFact {
   line: number;
   isStatic: boolean;
   isPublic: boolean;
+  visibility?: Visibility;
+  isAbstract?: boolean;
+  signature?: Signature;
   creates: TypeRef[];
   parameterTypes: TypeRef[];
   resultTypes: TypeRef[];
@@ -108,6 +125,7 @@ export interface TypeFact {
   kind: "class" | "interface";
   line: number;
   hash: string;
+  stereotype?: string;
   isAbstract: boolean;
   isExported: boolean;
   bases: TypeRef[];
@@ -122,6 +140,7 @@ export interface FunctionFact {
   name: string;
   line: number;
   hash: string;
+  signature?: Signature;
   creates: TypeRef[];
 }
 
@@ -151,6 +170,7 @@ export interface FileFacts {
   localUses: LocalUseFact[];
   memberCalls: MemberCallFact[];
   channels: ChannelFact[];
+  contacts: ContactFact[];
   routing?: RoutingFacts;
   design: DesignFacts;
   topLevelHash: string;
@@ -164,4 +184,5 @@ export interface Analyzer {
   handles(path: string): boolean;
   parse(path: string, text: string): FileFacts;
   createResolver(source: FileSource): Resolver;
+  flow(path: string, text: string, symbol: string): FlowBody[];
 }

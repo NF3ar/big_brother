@@ -1,7 +1,8 @@
 import type { Analyzer } from "../core/analyzers/analyzer";
 import { diffGraphs } from "../core/diff";
 import { GraphBuilder } from "../core/graphBuilder";
-import type { Graph, GraphDiff } from "../core/model";
+import { buildFlow, type Flow } from "../core/flow/flow";
+import type { Component, Graph, GraphDiff } from "../core/model";
 import type { FileSource } from "../core/source";
 import { DiskSource } from "./diskSource";
 import { HeadSource, type Baseline } from "./headSource";
@@ -18,9 +19,10 @@ export class Architecture {
   private readonly head: HeadSource;
   private readonly builder: GraphBuilder;
   private baselineSource: FileSource | undefined;
+  private currentSource: FileSource | undefined;
   private baselineGraph: { commit: string; graph: Graph } | undefined;
 
-  constructor(root: string, analyzers: readonly Analyzer[], onSkipped?: (path: string, reason: string) => void) {
+  constructor(root: string, private readonly analyzers: readonly Analyzer[], onSkipped?: (path: string, reason: string) => void) {
     this.disk = new DiskSource(root, onSkipped);
     this.head = new HeadSource(root);
     this.builder = new GraphBuilder(analyzers);
@@ -28,6 +30,16 @@ export class Architecture {
 
   committedText(path: string): string | undefined {
     return this.baselineSource?.get(path)?.text;
+  }
+
+  flows({ path, name }: Pick<Component, "path" | "name">): { now: Flow; before: Flow } {
+    const analyzer = this.analyzers.find((a) => a.handles(path));
+    const read = (source: FileSource | undefined): Flow => {
+      const text = source?.get(path)?.text;
+      return text === undefined || !analyzer ? { steps: [], links: [] } : buildFlow(analyzer.flow(path, text, name));
+    };
+    const now = read(this.currentSource);
+    return { now, before: this.baselineSource ? read(this.baselineSource) : now };
   }
 
   async snapshot(): Promise<Snapshot> {
@@ -38,6 +50,7 @@ export class Architecture {
       const committed = this.baselineSource?.get(path);
       if (committed) disk.set(path, committed);
     }
+    this.currentSource = disk;
     const current = this.builder.build(disk, true);
     if (baseline.state !== "ready") {
       this.builder.prune([disk]);

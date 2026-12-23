@@ -1,28 +1,16 @@
 import type { Node } from "web-tree-sitter";
+import type { Signature, Visibility } from "../model";
 import { hashText } from "../source";
 import type { ConstructorParameterFact, DesignFacts, FieldFact, MethodFact, TypeFact, TypeRef } from "./analyzer";
-import { basesOf, definitionOf, dottedParts, isConstructor, lineOf, resolveName, type PythonNames } from "./python";
+import { basesOf, definitionOf, dottedParts, lineOf, type PythonNames } from "./python";
+import { parametersOf, pythonTypes, walk } from "./pythonTypes";
 
-const LANGUAGE_MODULES = /^(?:typing|typing_extensions|abc|collections|dataclasses|enum|logging|threading|queue|asyncio|pathlib|datetime|decimal|uuid)(?:\.|$)/;
 const ADDERS = new Set(["append", "add", "insert"]);
 
 export function pythonDesignFacts(root: Node, names: PythonNames): DesignFacts {
   const facts: DesignFacts = { types: [], functions: [], instances: [], exports: [], constructions: [] };
   const top = root.namedChildren.map((node) => ({ node, definition: definitionOf(node) }));
-  const localTypes = new Set(top.filter((t) => t.definition?.type === "class_definition").map((t) => t.definition!.childForFieldName("name")!.text));
-
-  const refOf = (node: Node | null | undefined): TypeRef | undefined => {
-    if (!node) return undefined;
-    if (node.type === "identifier" && localTypes.has(node.text)) return { name: node.text };
-    const target = resolveName(node, names);
-    const name = target && (target.member ?? target.symbol);
-    return name && !LANGUAGE_MODULES.test(target.specifier.split(" import ")[0]!) ? { name, specifier: target.specifier } : undefined;
-  };
-  const constructed = (node: Node | null | undefined): TypeRef | undefined => {
-    if (node?.type !== "call") return undefined;
-    const callee = node.childForFieldName("function")!;
-    return isConstructor(callee) ? refOf(callee) : undefined;
-  };
+  const { refOf, constructed, held, textRef } = pythonTypes(root, names);
 
   const mentioned = (node: Node | null | undefined): TypeRef[] => {
     if (!node) return [];
@@ -30,29 +18,16 @@ export function pythonDesignFacts(root: Node, names: PythonNames): DesignFacts {
     const own = node.type === "identifier" || node.type === "attribute" ? refOf(node) : undefined;
     return own ? [own] : node.type === "attribute" ? [] : node.namedChildren.flatMap(mentioned);
   };
-  const textRef = (node: Node): TypeRef[] => {
-    const name = node.text.replace(/^["']|["']$/g, "");
-    const binding = names.bindings.get(name);
-    if (localTypes.has(name)) return [{ name }];
-    return binding?.symbol ? [{ name: binding.symbol, specifier: binding.specifier }] : [];
-  };
-  const held = (node: Node | null | undefined): TypeRef | undefined => {
-    if (!node) return undefined;
-    if (node.type === "type") return held(node.namedChildren[0]);
-    if (node.type === "string") return textRef(node)[0];
-    if (node.type === "identifier" || node.type === "attribute") return refOf(node);
-    if (node.type === "binary_operator") {
-      const sides = [node.childForFieldName("left")!, node.childForFieldName("right")!].filter((n) => n.type !== "none");
-      return sides.length === 1 ? held(sides[0]) : undefined;
-    }
-    if (node.type === "generic_type" || node.type === "subscript") {
-      const outer = node.namedChildren[0]!;
-      const wrapper = dottedParts(outer)?.at(-1);
-      if (wrapper !== "Optional" && wrapper !== "Annotated" && wrapper !== "Final") return refOf(outer);
-      const inner = node.namedChildren[1];
-      return held(inner?.type === "type_parameter" ? inner.namedChildren[0] : inner);
-    }
-    return undefined;
+  const typeTextOf = (node: Node | null | undefined) => node?.text.replace(/\s+/g, " ").replace(/^(["'])(.*)\1$/, "$2");
+  const signatureOf = (definition: Node, isBound: boolean): Signature => {
+    const declared = typeTextOf(definition.childForFieldName("return_type"));
+    const takes = parametersOf(definition).map((p) => p.name).slice(isBound ? 1 : 0);
+    if (declared) return { takes, ...(!/^(?:None|NoReturn|Never)$/.test(declared) && { gives: declared }) };
+    let hasResult = false as boolean;
+    walk(definition.childForFieldName("body")!, (n) => {
+      if (n.type === "return_statement" && n.namedChildren[0] && n.namedChildren[0].type !== "none") hasResult = true;
+    });
+    return { takes, ...(hasResult && { hasResult }) };
   };
 
   const returnedInstances = (body: Node, own?: string): TypeRef[] => {
@@ -89,9 +64,14 @@ export function pythonDesignFacts(root: Node, names: PythonNames): DesignFacts {
     let controlsCreation = false;
     let hasAbstractMethod = false;
 
-    const setField = (field: string, line: number, isStatic: boolean, type: TypeRef | undefined) => {
-      const known = fields.get(field) ?? { name: field, line, isStatic };
-      fields.set(field, { ...known, ...(type && !known.type && { type }) });
+    const setField = (field: string, line: number, isStatic: boolean, type: TypeRef | undefined, declared?: Node | null, isCreated = false) => {
+      const known = fields.get(field) ?? { name: field, line, isStatic, visibility: visibilityOf(field) };
+      const typeText = typeTextOf(declared);
+      const mentions = mentioned(declared);
+      fields.set(field, {
+        ...known, ...(type && !known.type && { type }), ...(isCreated && { isCreated }),
+        ...(typeText && !known.typeText && { typeText, ...(mentions.length > 0 && { mentions }) }),
+      });
     };
 
     for (const statement of body.namedChildren) {
@@ -100,7 +80,7 @@ export function pythonDesignFacts(root: Node, names: PythonNames): DesignFacts {
         const left = assignment.childForFieldName("left")!;
         if (left.type !== "identifier") continue;
         const type = held(assignment.childForFieldName("type")) ?? constructed(assignment.childForFieldName("right"));
-        setField(left.text, lineOf(assignment), !isDataclass, type);
+        setField(left.text, lineOf(assignment), !isDataclass, type, assignment.childForFieldName("type"), constructed(assignment.childForFieldName("right")) !== undefined);
         if (isDataclass && assignment.childForFieldName("type")) {
           parameters.push({ name: left.text, line: lineOf(assignment), isStored: true, ...(type && { type }) });
         }
@@ -124,6 +104,8 @@ export function pythonDesignFacts(root: Node, names: PythonNames): DesignFacts {
           name: methodName, line: lineOf(method),
           isStatic: marks.includes("staticmethod") || marks.includes("classmethod"),
           isPublic: !methodName.startsWith("_") && !marks.some((m) => ["property", "cached_property", "setter"].includes(m)),
+          visibility: visibilityOf(methodName), ...(marks.includes("abstractmethod") && { isAbstract: true }),
+          signature: signatureOf(method, !marks.includes("staticmethod")),
           creates: returnedInstances(methodBody, name),
           parameterTypes: args.flatMap((p) => mentioned(p.type)),
           resultTypes: mentioned(method.childForFieldName("return_type")),
@@ -146,7 +128,8 @@ export function pythonDesignFacts(root: Node, names: PythonNames): DesignFacts {
         const isOwn = callee === "cls" || callee === name || (methodName === "__new__" && /(?:^super\(.*\)|^object)\.__new__$/.test(callee));
         if (isOwn && methodName === "__new__") controlsCreation = true;
         setField(field, lineOf(n), owner !== "self",
-          held(n.childForFieldName("type")) ?? parameter?.type ?? (isOwn ? { name } : constructed(right)));
+          held(n.childForFieldName("type")) ?? parameter?.type ?? (isOwn ? { name } : constructed(right)),
+          n.childForFieldName("type") ?? (parameter && args.find((p) => p.name === parameter.name)?.type), isOwn || constructed(right) !== undefined);
       });
     }
 
@@ -157,6 +140,8 @@ export function pythonDesignFacts(root: Node, names: PythonNames): DesignFacts {
       isExported: !name.startsWith("_"), controlsCreation, parameters, methods, decorators,
       bases: basesOf(node).flatMap((b) => refOf(b) ?? []),
       fields: [...fields.values()],
+      ...(baseNames.some((b) => b && /^(?:Str|Int)?Enum$|^(?:Int)?Flag$/.test(b)) && { stereotype: "enumeration" }),
+      ...(isDataclass && { stereotype: "dataclass" }),
     };
   };
 
@@ -165,7 +150,7 @@ export function pythonDesignFacts(root: Node, names: PythonNames): DesignFacts {
     else if (definition) {
       facts.functions.push({
         name: definition.childForFieldName("name")!.text, line: lineOf(definition), hash: hashText(node.text),
-        creates: returnedInstances(definition.childForFieldName("body")!),
+        signature: signatureOf(definition, false), creates: returnedInstances(definition.childForFieldName("body")!),
       });
     } else if (node.type === "expression_statement" && node.namedChildren[0]?.type === "assignment") {
       const left = node.namedChildren[0].childForFieldName("left")!;
@@ -187,25 +172,14 @@ export function pythonDesignFacts(root: Node, names: PythonNames): DesignFacts {
   return facts;
 }
 
-function walk(node: Node, visit: (node: Node) => void): void {
-  for (const child of node.namedChildren) {
-    if (["function_definition", "class_definition", "lambda"].includes(child.type)) continue;
-    visit(child);
-    walk(child, visit);
-  }
+function visibilityOf(name: string): Visibility {
+  return /^_(?!_.*__$)/.test(name) ? "private" : "public";
 }
 
 function decoratorNames(outer: Node): string[] {
   return outer.namedChildren.filter((c) => c.type === "decorator").flatMap((d) => {
     const target = d.namedChildren[0]!;
     return dottedParts(target.type === "call" ? target.childForFieldName("function")! : target)?.at(-1) ?? [];
-  });
-}
-
-function parametersOf(method: Node): { name: string; type: Node | null; node: Node }[] {
-  return method.childForFieldName("parameters")!.namedChildren.flatMap((node) => {
-    const name = node.type === "identifier" ? node : node.childForFieldName("name") ?? node.namedChildren[0];
-    return name?.type === "identifier" ? [{ name: name.text, type: node.childForFieldName("type"), node }] : [];
   });
 }
 

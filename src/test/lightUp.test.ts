@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
-import { lightUp } from "../webview/lightUp";
+import type { View } from "../core/view";
+import { fadeLabels, lightUp } from "../webview/lightUp";
 
 test("lights up the selected box and only the arrows that start from it", () => {
   const { window } = new JSDOM(`<svg>
@@ -17,4 +18,15 @@ test("lights up the selected box and only the arrows that start from it", () => 
   assert.deepEqual(lit(), ["L_n2_n1_0", "L_n2_n1_0", "n2"]);
   lightUp(svg, undefined);
   assert.deepEqual(lit(), []);
+});
+
+test("fades the whole label of an arrow outside the selected pattern", () => {
+  const { window } = new JSDOM(`<svg><g class="edgeLabel" data-id="L_n0_n1_0"></g><g class="edgeLabel" data-id="L_n1_n2_0"></g></svg>`);
+  const svg = window.document.querySelector("svg")!;
+  const view = { nodes: [{ key: "a" }, { key: "b" }, { key: "c" }] } as unknown as View;
+  const faded = () => [...svg.querySelectorAll<SVGElement>("g")].map((g) => g.style.opacity);
+  fadeLabels(svg, view, undefined);
+  assert.deepEqual(faded(), ["", ""]);
+  fadeLabels(svg, view, new Set(["a", "b"]));
+  assert.deepEqual(faded(), ["", "0.2"]);
 });

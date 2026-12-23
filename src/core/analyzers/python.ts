@@ -1,9 +1,11 @@
 import { Language, Parser, type Node } from "web-tree-sitter";
+import { pythonFlow } from "../flow/pythonFlow";
 import { hashText, type FileSource } from "../source";
-import type { Analyzer, ChannelFact, FileFacts, LocalUseFact, MemberCallFact, ReferenceFact, Resolver, SymbolFact } from "./analyzer";
-import { GENERIC_EVENTS, HTTP_CLIENTS, HTTP_METHODS, RECEIVE_EVENT, routePath, SEND_EVENT, UNKNOWN } from "./channels";
+import type { Analyzer, ChannelFact, ContactFact, FileFacts, LocalUseFact, MemberCallFact, ReferenceFact, Resolver, SymbolFact } from "./analyzer";
+import { GENERIC_EVENTS, HTTP_CLIENTS, HTTP_METHODS, outsideAddress, RECEIVE_EVENT, routePath, SEND_EVENT, UNKNOWN } from "./channels";
 import { pythonDesignFacts } from "./pythonDesign";
 import { isComprehension, pythonScope } from "./pythonScopes";
+import { pythonTypes } from "./pythonTypes";
 import { Scopes } from "./scopes";
 import { RouteCollector, stringText, viewMethods } from "./pythonRoutes";
 
@@ -26,18 +28,20 @@ export async function createPythonAnalyzer({ runtime, grammar }: PythonParserFil
   await Parser.init({ wasmBinary: runtime });
   const parser = new Parser();
   parser.setLanguage(await Language.load(grammar));
+  const read = <T>(text: string, use: (root: Node) => T): T => {
+    const tree = parser.parse(text);
+    if (!tree) throw new Error("The Python parser returned nothing");
+    try {
+      return use(tree.rootNode);
+    } finally {
+      tree.delete();
+    }
+  };
   return {
     handles: (path) => path.endsWith(".py"),
-    parse: (_path, text) => {
-      const tree = parser.parse(text);
-      if (!tree) throw new Error("The Python parser returned nothing");
-      try {
-        return factsOf(tree.rootNode);
-      } finally {
-        tree.delete();
-      }
-    },
+    parse: (_path, text) => read(text, factsOf),
     createResolver,
+    flow: (_path, text, symbol) => read(text, (root) => pythonFlow(root, symbol)),
   };
 }
 
@@ -47,6 +51,7 @@ function factsOf(root: Node): FileFacts {
   const localUses: LocalUseFact[] = [];
   const memberCalls: MemberCallFact[] = [];
   const channels: ChannelFact[] = [];
+  const contacts: ContactFact[] = [];
   const names = collectImports(root, references);
 
   const top = root.namedChildren.map((node) => ({ node, definition: definitionOf(node) }));
@@ -59,6 +64,7 @@ function factsOf(root: Node): FileFacts {
     if (isClass) addMethods(symbols, node, definition);
   }
 
+  const types = pythonTypes(root, names);
   const symbolNames = new Set(symbols.map((s) => s.name));
   let owner: string | undefined;
   const scopes = new Scopes();
@@ -82,7 +88,13 @@ function factsOf(root: Node): FileFacts {
       refer(callee, isConstructor(callee) ? "instantiates" : "calls");
       const call = isOwnSelf && owner ? memberCall(callee) : undefined;
       if (call) memberCalls.push({ ...call, line: lineOf(node), owner: owner! });
+      else if (callee.type === "attribute") {
+        const on = types.receiverType(callee.childForFieldName("object")!);
+        if (on) memberCalls.push({ method: callee.childForFieldName("attribute")!.text, on, line: lineOf(node), ...(owner && { owner }) });
+      }
       for (const c of channelsOf(node, routes)) channels.push({ ...c, line: lineOf(node), ...(owner && { owner }) });
+      const contact = contactOf(node, (name) => scopes.isLocal(name) || symbolNames.has(name) || names.bindings.has(name));
+      if (contact) contacts.push({ ...contact, line: lineOf(node), ...(owner && { owner }) });
     } else if (node.type === "decorator") {
       const target = node.namedChildren[0];
       if (target && target.type !== "call") refer(target, "calls");
@@ -113,7 +125,7 @@ function factsOf(root: Node): FileFacts {
     else visit(node);
   }
   const topLevelHash = hashText(top.filter((t) => !t.definition && t.node.type !== "comment").map((t) => t.node.text).join("\n"));
-  return { symbols, references, localUses, memberCalls, channels, routing: routes.facts, topLevelHash, design: pythonDesignFacts(root, names), hasSyntaxErrors: root.hasError };
+  return { symbols, references, localUses, memberCalls, channels, contacts, routing: routes.facts, topLevelHash, design: pythonDesignFacts(root, names), hasSyntaxErrors: root.hasError };
 }
 
 function addMethods(symbols: SymbolFact[], outer: Node, definition: Node): void {
@@ -226,6 +238,25 @@ export function basesOf(classNode: Node): Node[] {
 
 export function lineOf(node: Node): number {
   return node.startPosition.row + 1;
+}
+
+function contactOf(call: Node, isDeclared: (name: string) => boolean): Omit<ContactFact, "line"> | undefined {
+  const callee = call.childForFieldName("function")!;
+  const given = call.childForFieldName("arguments")?.namedChildren ?? [];
+  if (callee.type === "identifier" && callee.text === "open" && !isDeclared("open")) {
+    const named = given.find((a) => a.type === "keyword_argument" && a.childForFieldName("name")!.text === "mode")?.childForFieldName("value");
+    const second = given[1]?.type === "keyword_argument" ? undefined : given[1];
+    const mode = named ?? second;
+    const text = !mode ? "r" : mode.type === "string" ? stringText(mode, () => "+") ?? "+" : "+";
+    const direction = text.includes("+") ? undefined : /[wax]/.test(text) ? "out" : "in";
+    return { kind: "store", name: "Files", ...(direction && { direction }) };
+  }
+  if (callee.type !== "attribute" || given[0]?.type !== "string") return undefined;
+  const method = callee.childForFieldName("attribute")!.text;
+  const client = dottedParts(callee.childForFieldName("object")!)?.at(-1) ?? "";
+  const address = outsideAddress(stringText(given[0], () => UNKNOWN) ?? "");
+  if (!address || !HTTP_METHODS.has(method) || !HTTP_CLIENTS.test(client)) return undefined;
+  return { kind: "service", name: address.host, data: `${method.toUpperCase()} ${address.path}`, direction: "out" };
 }
 
 function channelsOf(call: Node, routes: RouteCollector): Omit<ChannelFact, "line">[] {

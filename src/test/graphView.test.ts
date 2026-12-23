@@ -19,7 +19,7 @@ test("a graph that changes during a drag keeps the node and comes to rest", asyn
   const none = () => undefined;
   const graph = new GraphView(canvas, { selected: none, opened: none, placed: none, connected: none });
   const node = (key: string): ViewNode => ({ key, label: key, status: "unchanged", stale: false });
-  const view = (...keys: string[]): View => ({ level: "files", patterns: [], plans: [], nodes: keys.map(node), edges: [] });
+  const view = (...keys: string[]): View => ({ kind: "architecture", level: "files", patterns: [], plans: [], nodes: keys.map(node), edges: [] });
   const inside = graph as unknown as {
     nodes: { view: ViewNode; x: number; y: number; fx?: number | null }[]; x: number;
     simulation: { alphaTarget(): number; stop(): void };

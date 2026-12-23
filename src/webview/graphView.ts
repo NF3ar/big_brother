@@ -1,3 +1,4 @@
+import { ROLES } from "../core/roles";
 import {
   forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY,
   type Simulation, type SimulationLinkDatum, type SimulationNodeDatum,
@@ -385,6 +386,11 @@ export class GraphView {
         c.lineWidth = 1.5;
         c.stroke();
       } else c.fill();
+      if (n.view.role && !n.view.isPlanned) {
+        c.strokeStyle = ROLES[n.view.role].color;
+        c.lineWidth = 2;
+        c.stroke();
+      }
       const isSelected = n.view.key === this.selectedKey;
       const isOutlined = n === focus || isSelected;
       if (isSelected) c.globalAlpha = 1;

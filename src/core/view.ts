@@ -3,6 +3,7 @@ import { pathOf, relationKey, symbolId, type ChangeStatus, type Component, type 
 import { isUnder, type PlanCheck } from "./plans/check";
 import { hashText } from "./source";
 import type { Plan } from "./plans/planFile";
+import { fileRole, folderRole, type Role } from "./roles";
 
 const NO_CODE = hashText("");
 
@@ -11,6 +12,18 @@ export type ViewLevel = "folders" | "files";
 export interface Scope {
   kind: "folder" | "file";
   path: string;
+}
+
+export const DIAGRAM_KINDS = ["architecture", "classes", "flowchart", "dataflow", "structure"] as const;
+export type DiagramKind = (typeof DIAGRAM_KINDS)[number];
+
+export interface ViewMember {
+  kind: "field" | "method";
+  text: string;
+  sign: "+" | "#" | "-";
+  suffix: "" | "$" | "*";
+  status: ChangeStatus;
+  flow?: string;
 }
 
 export interface ViewOptions {
@@ -34,7 +47,13 @@ export interface ViewNode {
   failed?: boolean;
   plan?: string;
   isPlanned?: boolean;
+  role?: Role;
+  flow?: string;
+  stereotype?: string;
+  members?: ViewMember[];
 }
+
+export type EdgeLine = "extends" | "implements" | "owns" | "holds" | "uses" | "twoWay" | "removed";
 
 export interface ViewEdge {
   from: string;
@@ -42,6 +61,8 @@ export interface ViewEdge {
   kinds: RelationKind[];
   status: ChangeStatus;
   isPlanned?: boolean;
+  label?: string;
+  line?: EdgeLine;
 }
 
 export type PlanView = { slug: string; plan: Plan; check: PlanCheck } | { slug: string; error: string };
@@ -52,6 +73,9 @@ export interface PatternView extends Omit<Pattern, "hash"> {
 }
 
 export interface View {
+  kind: DiagramKind;
+  flow?: { id: string; name: string };
+  notice?: string;
   level: ViewLevel;
   scope?: Scope;
   hasMethods?: boolean;
@@ -61,7 +85,7 @@ export interface View {
   edges: ViewEdge[];
 }
 
-const ROOT = "(root)";
+export const ROOT = "(root)";
 const PATTERN_ORDER: PatternKind[] = ["layered", "singleton", "adapter", "factory", "observer", "repository", "injection"];
 const KIND_ORDER: RelationKind[] = ["inherits", "instantiates", "calls", "event", "http", "imports"];
 
@@ -121,10 +145,18 @@ export function buildView(diff: GraphDiff, { level, scope, hideOutside, showMeth
       return { from, to, kinds: KIND_ORDER.filter((k) => shown.has(k)), status };
     });
 
-  const patterns = [...diff.patterns.values()]
+  const patterns = patternViews(diff, nodes, (path, name) => keyOf(symbolId(path, name)));
+
+  const isInScope = (path: string) => !scope || (scope.kind === "folder" && path.startsWith(scope.path + "/"));
+  addPlans(plans, nodes, edges, (path) => place(path).key, isInScope);
+  return { kind: "architecture", level, ...(scope && { scope }), ...(hasMethods && { hasMethods }), patterns, plans, nodes, edges };
+}
+
+export function patternViews(diff: GraphDiff, nodes: readonly ViewNode[], keyOf: (path: string, name: string) => string | undefined): PatternView[] {
+  return [...diff.patterns.values()]
     .sort((a, b) => PATTERN_ORDER.indexOf(a.kind) - PATTERN_ORDER.indexOf(b.kind) || compare(a.name, b.name) || compare(a.id, b.id))
     .map(({ hash: _, ...p }): PatternView => {
-      const wanted = new Set(p.participants.filter((x) => !x.isFolder).map((x) => keyOf(symbolId(x.path, x.name))));
+      const wanted = new Set(p.participants.filter((x) => !x.isFolder).map((x) => keyOf(x.path, x.name)));
       const folders = p.participants.filter((x) => x.isFolder).map((x) => x.path);
       return {
         ...p,
@@ -132,25 +164,21 @@ export function buildView(diff: GraphDiff, { level, scope, hideOutside, showMeth
           folders.some((f) => n.path !== undefined && (n.path === f || n.path.startsWith(f + "/")))).map((n) => n.key),
       };
     });
-
-  const isInScope = (path: string) => !scope || (scope.kind === "folder" && path.startsWith(scope.path + "/"));
-  addPlans(plans, nodes, edges, (path) => place(path).key, isInScope);
-  return { level, ...(scope && { scope }), ...(hasMethods && { hasMethods }), patterns, plans, nodes, edges };
 }
 
-type Place = Pick<ViewNode, "key" | "label" | "group" | "parent" | "path" | "source" | "opens" | "isOutside"> & { isFolder?: boolean };
+export type Place = Pick<ViewNode, "key" | "label" | "group" | "parent" | "path" | "source" | "opens" | "isOutside" | "role" | "flow"> & { isFolder?: boolean };
 
-function placer(level: ViewLevel, scope: Scope | undefined): (path: string) => Place {
+export function placer(level: ViewLevel, scope: Scope | undefined): (path: string) => Place {
   const file = (path: string): Place => ({
-    key: path, label: baseName(path), group: folderOf(path), path, source: { path, line: 1 }, opens: { kind: "file", path },
+    key: path, label: baseName(path), group: folderOf(path), path, source: { path, line: 1 }, opens: { kind: "file", path }, role: fileRole(path),
   });
   const folder = (path: string, label = path): Place =>
-    path === ROOT ? { key: path, label, isFolder: true } : { key: path, label, path, opens: { kind: "folder", path }, isFolder: true };
+    path === ROOT ? { key: path, label, isFolder: true, role: "folder" } : { key: path, label, path, opens: { kind: "folder", path }, isFolder: true, role: folderRole(path) };
 
   if (!scope) return level === "files" ? file : (path) => folder(folderOf(path));
   if (scope.kind === "file") {
     return (path) => (path === scope.path
-      ? { key: path, label: "(top-level code)", group: path, path, source: { path, line: 1 } }
+      ? { key: path, label: "(top-level code)", group: path, role: "topLevel", path, source: { path, line: 1 } }
       : { ...file(path), isOutside: true });
   }
   return (path) => {
@@ -174,11 +202,18 @@ function withoutMethods(diff: GraphDiff): Iterable<Relation & { status: ChangeSt
   return merged.values();
 }
 
-function symbolPlace({ id, kind, name, path, line, parent }: Component, classesWithMethods: ReadonlySet<string>): Place {
-  if (parent !== undefined) return { key: id, label: `${name}()`, group: `class ${name.split(".")[0]}`, parent, path, source: { path, line } };
-  if (classesWithMethods.has(id)) return { key: id, label: name, group: `class ${name}`, path, source: { path, line } };
+export function symbolRole({ kind, stereotype }: Component): Role {
+  return kind === "class" && stereotype === "abstract" ? "abstract" : kind === "file" ? "topLevel" : kind;
+}
+
+export function symbolPlace(component: Component, classesWithMethods: ReadonlySet<string>): Place {
+  const { id, kind, name, path, line, parent } = component;
+  const role = symbolRole(component);
+  const flow = kind === "function" || kind === "method" ? { flow: id } : {};
+  if (parent !== undefined) return { key: id, label: `${name}()`, group: `class ${name.split(".")[0]}`, parent, path, source: { path, line }, role, ...flow };
+  if (classesWithMethods.has(id)) return { key: id, label: name, group: `class ${name}`, path, source: { path, line }, role };
   const label = kind === "function" ? `${name}()` : kind === "interface" ? `${name} (interface)` : name;
-  return { key: id, label, group: path, path, source: { path, line } };
+  return { key: id, label, group: path, path, source: { path, line }, role, ...flow };
 }
 
 function dropImpliedImports(bundles: Map<string, { from: string; to: string; relations: { kind: RelationKind }[] }>, path: string): void {
@@ -247,10 +282,10 @@ export function folderOf(path: string): string {
   return slash === -1 ? ROOT : path.slice(0, slash);
 }
 
-function baseName(path: string): string {
+export function baseName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
 
-function compare(a: string, b: string): number {
+export function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }

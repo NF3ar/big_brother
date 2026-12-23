@@ -92,7 +92,7 @@ test("re-exports lead to the declaration", () => {
 
 test("scoped diagrams group what is inside and set the outside apart", () => {
   const text = toMermaid(view(core));
-  assert.match(text, /subgraph g0\["src\/core"\]/);
-  assert.match(text, /\["src\/util"\]:::outside/);
+  assert.match(text, /subgraph g0\["#128193; src\/core"\]/);
+  assert.match(text, /\["#128193; src\/util"\]:::outside/);
   assert.match(text, /classDef outside/);
 });

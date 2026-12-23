@@ -1,5 +1,5 @@
 import type { RelationKind } from "../core/model";
-import type { Scope, View, ViewLevel } from "../core/view";
+import type { DiagramKind, Scope, View, ViewLevel } from "../core/view";
 
 export interface RenderMessage {
   type: "render";
@@ -16,6 +16,9 @@ export type WebviewMessage =
   | { type: "ready" }
   | { type: "setLevel"; level: ViewLevel }
   | { type: "navigate"; scope?: Scope }
+  | { type: "setKind"; kind: DiagramKind }
+  | { type: "choose" }
+  | { type: "showFlow"; id: string }
   | { type: "setOutside"; hidden: boolean }
   | { type: "setMethods"; shown: boolean }
   | { type: "openSource"; path: string; line: number; deleted?: boolean }

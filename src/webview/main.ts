@@ -5,8 +5,9 @@ import { ModuleForm } from "./moduleForm";
 import { PAGE } from "./page";
 import { toMermaid } from "../core/mermaid";
 import { PanZoom } from "./panZoom";
-import type { Scope, View, ViewLevel, ViewNode } from "../core/view";
-import { lightUp } from "./lightUp";
+import type { DiagramKind, Scope, View, ViewLevel, ViewNode } from "../core/view";
+import { showKey } from "./key";
+import { fadeLabels, lightUp, paintClassDiagram } from "./lightUp";
 import { viewKey } from "./viewKey";
 import { PlanList } from "./planList";
 import { PatternList } from "./patternList";
@@ -19,6 +20,7 @@ document.body.insertAdjacentHTML("beforeend", PAGE);
 
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const diagram = element("diagram");
+const kind = element<HTMLSelectElement>("kind");
 const level = element<HTMLSelectElement>("level");
 const message = element("message");
 const selection = element("selection");
@@ -41,7 +43,10 @@ const graph = new GraphView(element<HTMLCanvasElement>("graph"), {
 const panZoom = new PanZoom(element("viewport"), diagram, (x, y) => selectNode(diagramNodeAt(x, y)));
 element("viewport").addEventListener("dblclick", (e) => {
   const node = diagramNodeAt(e.clientX, e.clientY);
-  if (node) openNode(node);
+  const row = document.elementFromPoint(e.clientX, e.clientY)?.closest<SVGElement>("#diagram .member")?.dataset.id?.split("#")[1];
+  const flow = row === undefined ? undefined : node?.members?.[Number(row) - 1]?.flow;
+  if (flow !== undefined) showFlow(flow);
+  else if (node) openNode(node);
 });
 
 const patterns = new PatternList(element("patterns"), {
@@ -53,6 +58,7 @@ const patterns = new PatternList(element("patterns"), {
 });
 
 type Style = "diagram" | "graph";
+let chosenStyle: Style = "diagram";
 let style: Style = "diagram";
 let latest: RenderMessage | undefined;
 let drawn: RenderMessage | undefined;
@@ -69,6 +75,9 @@ async function draw(): Promise<void> {
     try {
       const { svg } = await mermaid.render(`architecture${renders++}`, toMermaid(done.view, patterns.focus));
       diagram.innerHTML = svg;
+      diagram.dataset.kind = done.view.kind;
+      paintClassDiagram(diagram, done.view, patterns.focus);
+      fadeLabels(diagram, done.view, patterns.focus);
       sizeToViewBox();
       if (!onScreen || viewKey(onScreen) !== viewKey(done.view)) panZoom.fit();
       else panZoom.contentChanged();
@@ -93,19 +102,28 @@ function update(): void {
 }
 
 function setStyle(next: Style): void {
-  style = next;
+  chosenStyle = next;
   cancel();
   selectNode(undefined);
+  applyStyle(next);
+  update();
+}
+
+function applyStyle(next: Style): void {
+  style = next;
   document.body.dataset.style = next;
   for (const s of ["diagram", "graph"] as const) {
     element(`show-${s}`).setAttribute("aria-pressed", String(s === next));
   }
-  update();
 }
 
 function diagramNodeAt(x: number, y: number): ViewNode | undefined {
   const id = document.elementFromPoint(x, y)?.closest<SVGElement>("#diagram g.node")?.dataset.id;
   return id === undefined ? undefined : onScreen?.nodes[Number(id.slice(1))];
+}
+
+function showFlow(id: string): void {
+  vscode.postMessage({ type: "showFlow", id });
 }
 
 function openNode(node: ViewNode): void {
@@ -121,10 +139,20 @@ function openSource({ source, status }: ViewNode): void {
   if (source) vscode.postMessage({ type: "openSource", ...source, deleted: status === "deleted" });
 }
 
-function showTrail(scope: Scope | undefined): void {
+const CHOICES: Record<DiagramKind, string | undefined> = {
+  architecture: undefined, classes: "Choose folder or file…", dataflow: "Choose folder or file…", structure: "Choose folder or file…", flowchart: "Choose function…",
+};
+
+function showTrail({ kind, scope, flow }: View): void {
+  const choice = CHOICES[kind];
+  element("choose").hidden = choice === undefined;
+  element("choose").textContent = choice ?? "";
+  element("style-switch").hidden = kind !== "architecture";
+  element("new-module").hidden = kind !== "architecture";
   element("trail").hidden = !scope;
-  element("level-label").hidden = scope !== undefined;
-  element("methods-label").hidden = scope?.kind !== "file";
+  element("level-label").hidden = scope !== undefined || !(kind === "architecture" || kind === "dataflow");
+  element("methods-label").hidden = scope?.kind !== "file" || !(kind === "architecture" || kind === "dataflow");
+  element("outside-label").hidden = kind === "flowchart";
   if (!scope) return;
   const steps = [createButton("link", "Project", () => navigate(undefined))];
   const parts = scope.path.split("/");
@@ -132,9 +160,14 @@ function showTrail(scope: Scope | undefined): void {
     const isLast = i === parts.length - 1;
     const path = parts.slice(0, i + 1).join("/");
     const step = createButton("link", part, () => navigate({ kind: isLast ? scope.kind : "folder", path }));
-    if (isLast) step.setAttribute("aria-current", "page");
+    if (isLast && !flow) step.setAttribute("aria-current", "page");
     steps.push(step);
   });
+  if (flow) {
+    const step = createButton("link", `${flow.name}()`, () => undefined);
+    step.setAttribute("aria-current", "page");
+    steps.push(step);
+  }
   element("trail-steps").replaceChildren(...steps.flatMap((s, i) => (i ? [document.createTextNode(" / "), s] : [s])));
 }
 
@@ -155,8 +188,10 @@ function selectNode(node: ViewNode | undefined): void {
   }
   const { path, opens, source, status, plan } = node;
   if (path === undefined) return;
-  selection.replaceChildren(create("b", "", node.key.includes("#") ? node.label : path));
+  selection.replaceChildren(create("b", "", node.key.includes("#") || node.key.includes(":") ? node.label : path));
   const isDeleted = status === "deleted";
+  const { flow } = node;
+  if (flow !== undefined) selection.append(createButton("", "Show flowchart", () => showFlow(flow)));
   if (opens) selection.append(createButton("", "Look inside", () => navigate(opens)));
   if (source) selection.append(createButton("", isDeleted ? "Open last committed version" : "Open code", () => openSource(node)));
   if (!isDeleted) {
@@ -226,8 +261,12 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
     return plans.select(data.slug);
   }
   if (latest && viewKey(latest.view) !== viewKey(data.view)) selectNode(undefined);
-  showTrail(data.view.scope);
+  showTrail(data.view);
+  showKey(element("key"), data.view);
+  kind.value = data.view.kind;
   latest = data;
+  const wanted = data.view.kind === "architecture" ? chosenStyle : "diagram";
+  if (wanted !== style) applyStyle(wanted);
   moduleForm.root = data.moduleRoot;
   element("plan-count").textContent = String(data.view.plans.filter((p) => !("plan" in p) || p.plan.status !== "done").length);
   plans.show(data.view.plans);
@@ -241,6 +280,8 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
   update();
 });
 level.addEventListener("change", () => vscode.postMessage({ type: "setLevel", level: level.value as ViewLevel }));
+kind.addEventListener("change", () => vscode.postMessage({ type: "setKind", kind: kind.value as DiagramKind }));
+element("choose").addEventListener("click", () => vscode.postMessage({ type: "choose" }));
 const methods = element<HTMLInputElement>("methods");
 methods.addEventListener("change", () => vscode.postMessage({ type: "setMethods", shown: methods.checked }));
 const outside = element<HTMLInputElement>("outside");

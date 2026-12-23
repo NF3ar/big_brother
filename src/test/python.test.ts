@@ -24,9 +24,11 @@ function fixture(): Record<string, string> {
 
 test("Python fixture gives the expected relations, including one from TypeScript", () => {
   assert.deepEqual(relations(fixture()).filter((r) => !r.includes(" imports ")), [
+    "shop/api/server.py calls shop/services/checkout.py#Checkout",
     "shop/api/server.py calls shop/services/payment.py#create_gateway",
     "shop/api/server.py instantiates shop/data/users.py#UserRepository",
     "shop/api/server.py instantiates shop/services/checkout.py#Checkout",
+    "shop/data/users.py calls shop/data/database.py#Database",
     "shop/data/users.py instantiates shop/data/database.py#Database",
     "shop/services/checkout.py calls shop/data/users.py#UserRepository",
     "shop/services/checkout.py calls shop/services/payment.py#PaymentGateway",

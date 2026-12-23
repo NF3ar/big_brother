@@ -33,6 +33,7 @@ function fixture(name: string): Record<string, string> {
 test("fixture project gives the expected relations", () => {
   assert.deepEqual(relations(build(fixture("ts-app"))), [
     "src/api/server.ts calls src/services/mailer.ts#startMailer",
+    "src/api/server.ts calls src/services/userService.ts#UserService",
     "src/api/server.ts imports src/services/mailer.ts",
     "src/api/server.ts imports src/services/userService.ts",
     "src/api/server.ts instantiates src/services/userService.ts#UserService",
@@ -109,11 +110,12 @@ test("Mermaid output is stable and marks each status", () => {
   const base = { "src/a.ts": 'import "./gone";', "src/gone.ts": "" };
   const now = { "src/a.ts": 'import "./new";', "src/new.ts": "" };
   assert.equal(diagram(now, base), `flowchart LR
-  subgraph g0["src"]
-    n0["[~] a.ts"]:::modified
-    n1["[-] gone.ts"]:::deleted
-    n2["[+] new.ts"]:::added
+  subgraph g0["#128193; src"]
+    n0["[~] TS a.ts"]:::modified
+    n1["[-] TS gone.ts"]:::deleted
+    n2["[+] TS new.ts"]:::added
   end
+  style g0 stroke:#7d8fa9
   n0 -.->|"[-] imports"| n1
   n0 -->|"[+] imports"| n2
   classDef added fill:#1a7f37,stroke:#2ea043,color:#ffffff,stroke-width:2px
@@ -121,14 +123,16 @@ test("Mermaid output is stable and marks each status", () => {
   classDef modified fill:#0969da,stroke:#388bfd,color:#ffffff,stroke-width:2px
   classDef deleted fill:#b62324,stroke:#f85149,color:#ffffff,stroke-width:2px,stroke-dasharray:5 5
   linkStyle 0 stroke:#f85149,stroke-width:2px,stroke-dasharray:5 5
+  classDef role_typescript stroke:#1c9fb8,stroke-width:2px
+  class n0,n1,n2 role_typescript
 `);
 });
 
 test("folder view combines the status of its files", () => {
   const text = diagram({ "a/x.ts": "", "a/y.ts": "", "n/z.ts": "" }, { "a/x.ts": "", "d/q.ts": "" }, "folders");
-  assert.match(text, /\[~\] a \(2 files\)"\]:::modified/);
-  assert.match(text, /\[\+\] n \(1 file\)"\]:::added/);
-  assert.match(text, /\[-\] d \(0 files\)"\]:::deleted/);
+  assert.match(text, /\[~\] #128193; a \(2 files\)"\]:::modified/);
+  assert.match(text, /\[\+\] #128193; n \(1 file\)"\]:::added/);
+  assert.match(text, /\[-\] #128193; d \(0 files\)"\]:::deleted/);
 });
 
 test("Mermaid accepts every diagram, including hostile file names", async () => {

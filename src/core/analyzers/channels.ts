@@ -7,6 +7,13 @@ export const GENERIC_EVENTS = new Set([
 export const HTTP_METHODS = new Set(["get", "post", "put", "patch", "delete"]);
 export const HTTP_CLIENTS = /^(?:axios|http|httpClient|api|apiClient|client|ky|got|requests|httpx|session)$/;
 
+const ADDRESS = /^https?:\/\/([^/?#\0]+)([^?#]*)/;
+
+export function outsideAddress(text: string): { host: string; path: string } | undefined {
+  const found = ADDRESS.exec(text);
+  return found ? { host: found[1]!, path: normalRoute(found[2]!.replaceAll(UNKNOWN, "{}")) } : undefined;
+}
+
 export const UNKNOWN = "\0";
 
 export function routePath(text: string): string | undefined {

@@ -15,6 +15,10 @@ export const PAGE = `
   button[aria-pressed="true"] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
   .switch { display: inline-flex; }
   .legend i { width: 11px; height: 11px; }
+  [hidden] { display: none !important; }
+  #key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 5px 12px; font-size: smaller; border-top: 1px solid var(--vscode-panel-border, #8884); }
+  #key i { box-sizing: border-box; min-width: 20px; width: auto; height: 18px; padding: 0 3px; border: 2px solid; font-style: normal; font-size: 10px; line-height: 14px; text-align: center; }
+  #key .note { white-space: pre-wrap; color: var(--vscode-descriptionForeground); }
   #message { padding: 6px 12px; background: var(--vscode-inputValidation-infoBackground); }
   #message.error { background: var(--vscode-inputValidation-errorBackground); }
   #message[hidden] { display: none; }
@@ -76,15 +80,23 @@ export const PAGE = `
   #diagram g.node { cursor: pointer; }
   #diagram .lit { opacity: 1 !important; }
   #diagram g.node.lit { filter: drop-shadow(0 0 7px var(--lit)); }
-  #diagram g.node.lit rect { stroke: var(--lit) !important; stroke-width: 3px !important; }
+  #diagram g.node.lit :is(rect, polygon, circle, path) { stroke: var(--lit) !important; stroke-width: 3px !important; }
   #diagram g.edge.lit { stroke: var(--lit); filter: drop-shadow(0 0 3px var(--lit)); }
   #diagram g.edge.lit path:not(.marker) { stroke-width: 3.5px !important; }
   #diagram g.edge.lit:not(:has(path[stroke]:not(.marker))) .marker { fill: var(--lit); }
   #diagram g.edgeLabel.lit rect { stroke: var(--lit); stroke-width: 2px; }
-  #diagram svg rect { rx: 0; ry: 0; }
+  #diagram g.edge.lit .marker.extension { fill: none !important; stroke: var(--lit); }
+  #diagram svg rect:not(.role_terminal > *, .role_exit > *) { rx: 0; ry: 0; }
+  #diagram[data-kind="dataflow"] g.node rect { rx: 20px; ry: 20px; }
+  #diagram[data-kind="dataflow"] g.node.role_external rect { rx: 0; ry: 0; }
+  #diagram[data-kind="classes"] .member.method:hover { text-decoration: underline; }
 </style>
 <header>
-  <span class="switch" role="group" aria-label="View">
+  <label>View <select id="kind">
+    <option value="architecture">Architecture</option><option value="classes">UML classes</option><option value="flowchart">Flowchart</option>
+    <option value="dataflow">Data flow (DFD)</option><option value="structure">Structure chart</option></select></label>
+  <button id="choose" type="button" hidden></button>
+  <span id="style-switch" class="switch" role="group" aria-label="View">
     <button id="show-diagram" type="button">Diagram</button><button id="show-graph" type="button">Graph</button>
   </span>
   <label id="level-label">Show <select id="level"><option value="folders">Folders</option><option value="files">Files</option></select></label>
@@ -96,7 +108,7 @@ export const PAGE = `
 </header>
 <nav id="trail" aria-label="Location" hidden><span id="trail-steps"></span>
   <span id="trail-options"><label id="methods-label"><input id="methods" type="checkbox"> Show methods</label>
-  <label><input id="outside" type="checkbox" checked> Show connections to the rest of the project</label></span></nav>
+  <label id="outside-label"><input id="outside" type="checkbox" checked> Show connections to the rest of the project</label></span></nav>
 <div id="message" role="status" hidden></div>
 <main>
 <div id="viewport"><div id="diagram"></div></div>
@@ -108,4 +120,5 @@ export const PAGE = `
   <label>Folder <input id="module-path" maxlength="200" autocomplete="off" spellcheck="false"></label>
   <div><button type="submit">Create and describe</button> <button id="module-cancel" type="button">Cancel</button></div>
 </form>
-</main>`;
+</main>
+<footer id="key" aria-label="Key" hidden></footer>`;

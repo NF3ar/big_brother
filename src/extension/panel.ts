@@ -4,7 +4,10 @@ import * as vscode from "vscode";
 import { checkPlan } from "../core/plans/check";
 import { PLANS_FOLDER, type PlanFile } from "../core/plans/planFile";
 import { commonFolder, isRelevantPath } from "../core/source";
-import { buildView, existingScope, type Scope, type ViewLevel } from "../core/view";
+import { buildClassView, buildDataFlowView, buildFlowView, buildStructureView } from "../core/diagrams";
+import { mark } from "../core/mermaid";
+import type { GraphDiff } from "../core/model";
+import { buildView, DIAGRAM_KINDS, existingScope, type DiagramKind, type PlanView, type Scope, type View, type ViewLevel, type ViewOptions } from "../core/view";
 import type { Analyzer } from "../core/analyzers/analyzer";
 import { Architecture, type Snapshot } from "../git/architecture";
 import { git } from "../git/git";
@@ -41,6 +44,8 @@ export class ArchitecturePanel {
   private scope: Scope | undefined;
   private hideOutside = false;
   private showMethods = false;
+  private kind: DiagramKind = "architecture";
+  private flowId: string | undefined;
   private disposed = false;
   private watchesCommits = false;
   private readonly skipped = new Set<string>();
@@ -97,7 +102,19 @@ export class ArchitecturePanel {
       this.render();
     } else if (message.type === "navigate") {
       this.scope = message.scope;
+      if (this.kind === "flowchart") this.kind = "architecture";
       this.render();
+    } else if (message.type === "setKind") {
+      if (!DIAGRAM_KINDS.includes(message.kind)) return;
+      if (message.kind === "flowchart" && !this.snapshot?.diff.components.has(this.flowId ?? "")) void this.chooseFunction();
+      else {
+        this.kind = message.kind;
+        this.render();
+      }
+    } else if (message.type === "choose") {
+      void (this.kind === "flowchart" ? this.chooseFunction() : this.choosePart());
+    } else if (message.type === "showFlow") {
+      this.showFlow(message.id);
     } else if (message.type === "setOutside") {
       this.hideOutside = message.hidden;
       this.render();
@@ -105,6 +122,42 @@ export class ArchitecturePanel {
       this.showMethods = message.shown;
       this.render();
     } else void this.changePlan(message);
+  }
+
+  private showFlow(id: string): void {
+    const kind = this.snapshot?.diff.components.get(id)?.kind;
+    if (kind !== "function" && kind !== "method") return;
+    this.flowId = id;
+    this.kind = "flowchart";
+    this.render();
+  }
+
+  private async chooseFunction(): Promise<void> {
+    const functions = [...(this.snapshot?.diff.components.values() ?? [])]
+      .filter((c) => c.kind === "function" || c.kind === "method")
+      .filter((c) => !this.scope || c.path === this.scope.path || c.path.startsWith(`${this.scope.path}/`));
+    const items = functions.sort((a, b) => Number(a.status === "unchanged") - Number(b.status === "unchanged") || (a.id < b.id ? -1 : 1))
+      .map((c) => ({ label: mark(`${c.name}()`, c.status), description: `${c.path}:${c.line}`, id: c.id }));
+    const chosen = await vscode.window.showQuickPick(items, {
+      title: `Flowchart${this.scope ? ` in ${this.scope.path}` : ""}`, matchOnDescription: true,
+      placeHolder: items.length > 0 ? "Choose a function or method. Changed ones come first." : "There are no functions here.",
+    });
+    if (chosen) this.showFlow(chosen.id);
+    else this.render();
+  }
+
+  private async choosePart(): Promise<void> {
+    const files = [...(this.snapshot?.diff.components.values() ?? [])].filter((c) => c.kind === "file").map((c) => c.path).sort();
+    const folders = new Set(files.flatMap((f) => f.split("/").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("/"))));
+    const items: (vscode.QuickPickItem & { scope?: Scope })[] = [
+      { label: "Whole project" },
+      ...[...folders].sort().map((path) => ({ label: `$(folder) ${path}`, scope: { kind: "folder" as const, path } })),
+      ...files.map((path) => ({ label: `$(file) ${path}`, scope: { kind: "file" as const, path } })),
+    ];
+    const chosen = await vscode.window.showQuickPick(items, { title: "Show in the diagram", placeHolder: "Choose a folder or file" });
+    if (!chosen) return;
+    this.scope = chosen.scope;
+    this.render();
   }
 
   private async changePlan(message: Parameters<typeof handlePlanMessage>[0]): Promise<void> {
@@ -209,10 +262,10 @@ export class ArchitecturePanel {
     const notice = files.length === 0
       ? "No TypeScript, JavaScript or Python files found in this folder."
       : baseline === "ready" ? undefined : NOTICES[baseline];
-    const view = buildView(diff, {
+    const view = this.buildCurrentView(diff, {
       level: this.level, hideOutside: this.hideOutside, showMethods: this.showMethods, ...(this.scope && { scope: this.scope }),
-    }, this.plans.map((p) =>
-      ("plan" in p ? { ...p, check: checkPlan(p.plan, graph) } : p)));
+    }, this.plans.map((p) => ("plan" in p ? { ...p, check: checkPlan(p.plan, graph) } : p)));
+    const shownNotice = [notice, files.length > 0 ? view.notice : undefined].filter(Boolean).join(" ") || undefined;
     this.post({
       type: "render",
       view,
@@ -223,8 +276,21 @@ export class ArchitecturePanel {
         modified: count("modified"),
         deleted: count("deleted"),
       },
-      ...(notice !== undefined && { notice }),
+      ...(shownNotice !== undefined && { notice: shownNotice }),
     });
+  }
+
+  private buildCurrentView(diff: GraphDiff, options: ViewOptions, plans: PlanView[]): View {
+    if (this.kind === "classes") return buildClassView(diff, options, plans);
+    if (this.kind === "dataflow") return buildDataFlowView(diff, options, plans);
+    if (this.kind === "structure") return buildStructureView(diff, options, plans);
+    if (this.kind === "architecture") return buildView(diff, options, plans);
+    const component = diff.components.get(this.flowId ?? "");
+    if (!component) {
+      return { kind: "flowchart", level: options.level, nodes: [], edges: [], patterns: [], plans, notice: "That function is no longer in the code. Choose another one." };
+    }
+    const { now, before } = this.architecture.flows(component);
+    return buildFlowView(diff, component.id, now, before, options, plans);
   }
 
   private post(message: HostMessage): void {

@@ -13,6 +13,42 @@ export interface Component {
   ownHash?: string;
   stale?: boolean;
   failed?: boolean;
+  signature?: Signature;
+  members?: Member[];
+  stereotype?: string;
+}
+
+export interface Signature {
+  takes: string[];
+  gives?: string;
+  hasResult?: boolean;
+}
+
+export interface Member {
+  name: string;
+  kind: "field" | "method";
+  text: string;
+  visibility: Visibility;
+  isStatic: boolean;
+  isAbstract: boolean;
+}
+
+export type Visibility = "public" | "protected" | "private";
+
+export interface Holding {
+  from: string;
+  to: string;
+  field: string;
+  isCreated: boolean;
+}
+
+export type ExternalKind = "client" | "service" | "store";
+
+export interface DataFlow {
+  from: string;
+  to: string;
+  data?: string;
+  isOneWay: boolean;
 }
 
 export interface Relation {
@@ -53,6 +89,8 @@ export interface Graph {
   relations: Map<string, Relation>;
   uses: Map<string, Relation>;
   patterns: Map<string, Pattern>;
+  holdings: Map<string, Holding>;
+  flows: Map<string, DataFlow>;
 }
 
 export interface GraphDiff {
@@ -61,6 +99,9 @@ export interface GraphDiff {
   relations: Map<string, Relation & { status: ChangeStatus }>;
   uses: Map<string, Relation & { status: ChangeStatus }>;
   patterns: Map<string, Pattern & { status: ChangeStatus }>;
+  holdings: Map<string, Holding & { status: ChangeStatus }>;
+  flows: Map<string, DataFlow & { status: ChangeStatus }>;
+  members: Map<string, (Member & { status: ChangeStatus })[]>;
 }
 
 export function relationKey(r: Pick<Relation, "from" | "to" | "kind">): string {
@@ -69,6 +110,15 @@ export function relationKey(r: Pick<Relation, "from" | "to" | "kind">): string {
 
 export function symbolId(path: string, name: string): string {
   return `${path}#${name.replace("#", "private ")}`;
+}
+
+export function externalId(kind: ExternalKind, name: string): string {
+  return `external:${kind}:${name}`;
+}
+
+export function externalOf(id: string): { kind: ExternalKind; name: string } | undefined {
+  const found = /^external:(client|service|store):(.+)$/s.exec(id);
+  return found ? { kind: found[1] as ExternalKind, name: found[2]! } : undefined;
 }
 
 export function pathOf(componentId: string): string {

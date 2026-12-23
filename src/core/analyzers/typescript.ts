@@ -1,11 +1,13 @@
 import ts from "typescript";
+import { typescriptFlow } from "../flow/typescriptFlow";
 import { hashText, type FileSource } from "../source";
-import { GENERIC_EVENTS, HTTP_CLIENTS, HTTP_METHODS, RECEIVE_EVENT, routePath, SEND_EVENT, UNKNOWN } from "./channels";
+import { GENERIC_EVENTS, HTTP_CLIENTS, HTTP_METHODS, outsideAddress, RECEIVE_EVENT, routePath, SEND_EVENT, UNKNOWN } from "./channels";
 import { Scopes } from "./scopes";
 import { designFacts } from "./typescriptDesign";
 import { TypescriptRoutes } from "./typescriptRoutes";
+import { typeReader } from "./typescriptTypes";
 import { typescriptScope } from "./typescriptScopes";
-import type { Analyzer, ChannelFact, FileFacts, LocalUseFact, MemberCallFact, ReferenceFact, Resolver, SymbolFact } from "./analyzer";
+import type { Analyzer, ChannelFact, ContactFact, FileFacts, LocalUseFact, MemberCallFact, ReferenceFact, Resolver, SymbolFact } from "./analyzer";
 
 export interface Binding {
   specifier: string;
@@ -16,6 +18,7 @@ export const typescriptAnalyzer: Analyzer = {
   handles: (path) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(path),
   parse,
   createResolver,
+  flow: typescriptFlow,
 };
 
 function parse(path: string, text: string): FileFacts {
@@ -28,6 +31,7 @@ function parse(path: string, text: string): FileFacts {
   const methods = new Map<ts.Node, string>();
   let owner: string | undefined;
   const channels: ChannelFact[] = [];
+  const contacts: ContactFact[] = [];
   const scopes = new Scopes();
   const requires = new Set<ts.Node>();
 
@@ -108,6 +112,7 @@ function parse(path: string, text: string): FileFacts {
   const isSymbol = (s: ts.Statement) => ts.isClassDeclaration(s) || ts.isInterfaceDeclaration(s) || ts.isFunctionDeclaration(s) ||
     (ts.isVariableStatement(s) && s.declarationList.declarations.every((d) => symbols.some((x) => ts.isIdentifier(d.name) && x.name === d.name.text)));
   const topLevelHash = hashText(file.statements.filter((s) => !isSymbol(s)).map((s) => s.getText(file)).join("\n"));
+  const types = typeReader(file, bindings);
   const symbolNames = new Set(symbols.map((s) => s.name));
   const routes = new TypescriptRoutes(file, bindings, scopes, dynamicSpecifier);
   const scopeOf = (node: ts.Node) => typescriptScope(node, requires);
@@ -157,8 +162,14 @@ function parse(path: string, text: string): FileFacts {
       refer(node.expression, "calls", node);
       const call = isOwnThis && owner ? memberCall(node.expression) : undefined;
       if (call) memberCalls.push({ ...call, line: lineOf(node), owner: owner! });
+      else if (ts.isPropertyAccessExpression(node.expression)) {
+        const on = types.receiverType(node.expression.expression);
+        if (on) memberCalls.push({ method: node.expression.name.text, on, line: lineOf(node), ...(owner && { owner }) });
+      }
       const channel = channelOf(node, routes);
       if (channel) channels.push({ ...channel, line: lineOf(node), ...(owner && { owner }) });
+      const contact = contactOf(node, (name) => scopes.isLocal(name) || bindings.has(name));
+      if (contact) contacts.push({ ...contact, line: lineOf(node), ...(owner && { owner }) });
     } else if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       refer(node.tagName as ts.Expression, "calls", node);
     } else if (ts.isDecorator(node) && !ts.isCallExpression(node.expression)) {
@@ -180,7 +191,7 @@ function parse(path: string, text: string): FileFacts {
   }
 
   const errors = (file as unknown as { parseDiagnostics?: unknown[] }).parseDiagnostics;
-  return { symbols, references, localUses, memberCalls, channels, routing: routes.facts, topLevelHash, design: designFacts(file, bindings), hasSyntaxErrors: (errors?.length ?? 0) > 0 };
+  return { symbols, references, localUses, memberCalls, channels, contacts, routing: routes.facts, topLevelHash, design: designFacts(file, bindings), hasSyntaxErrors: (errors?.length ?? 0) > 0 };
 }
 
 function dynamicSpecifier(call: ts.CallExpression): string | undefined {
@@ -257,10 +268,34 @@ function channelOf(call: ts.CallExpression, routes: TypescriptRoutes): Omit<Chan
   return undefined;
 }
 
+function contactOf(call: ts.CallExpression, isDeclared: (name: string) => boolean): Omit<ContactFact, "line"> | undefined {
+  const callee = call.expression;
+  const address = call.arguments[0] && outsideAddress(literalText(call.arguments[0]) ?? "");
+  if (ts.isIdentifier(callee)) {
+    if (callee.text !== "fetch" || isDeclared("fetch") || !address) return undefined;
+    return { kind: "service", name: address.host, data: `${fetchMethod(call).replace("*", "").trim()} ${address.path}`.trim(), direction: "out" };
+  }
+  if (!ts.isPropertyAccessExpression(callee) || !ts.isIdentifier(callee.expression)) return undefined;
+  const object = callee.expression.text;
+  const method = callee.name.text;
+  if (/^(?:local|session)Storage$/.test(object) && !isDeclared(object)) {
+    const direction = method === "getItem" ? "in" : method === "setItem" ? "out" : undefined;
+    const key = call.arguments[0] && ts.isStringLiteralLike(call.arguments[0]) ? call.arguments[0].text : undefined;
+    return direction && { kind: "store", name: "Browser storage", direction, ...(key && { data: key }) };
+  }
+  if (!address || !HTTP_METHODS.has(method) || !HTTP_CLIENTS.test(object)) return undefined;
+  return { kind: "service", name: address.host, data: `${method.toUpperCase()} ${address.path}`, direction: "out" };
+}
+
 function literalRoute(node: ts.Expression): string | undefined {
-  if (ts.isStringLiteralLike(node)) return routePath(node.text);
+  const text = literalText(node);
+  return text === undefined ? undefined : routePath(text);
+}
+
+function literalText(node: ts.Expression): string | undefined {
+  if (ts.isStringLiteralLike(node)) return node.text;
   if (!ts.isTemplateExpression(node)) return undefined;
-  return routePath(node.head.text + node.templateSpans.map((s) => UNKNOWN + s.literal.text).join(""));
+  return node.head.text + node.templateSpans.map((s) => UNKNOWN + s.literal.text).join("");
 }
 
 function fetchMethod(call: ts.CallExpression): string {

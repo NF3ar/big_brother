@@ -27,7 +27,13 @@ It works with any agent, and with your own edits, because it only watches files.
 
 ## Features
 
-- **Two views.** A Mermaid diagram, and a force-directed graph you can drag around.
+- **Five views**, chosen under **View** and all updated live:
+  - **Architecture:** files or folders and how they connect, as a diagram or as a graph you can drag around.
+  - **UML classes:** fields, methods, inheritance, and what each class creates, keeps or uses.
+  - **Flowchart:** the steps, decisions, loops and errors inside one function or method.
+  - **Data flow (DFD):** what data moves between your code, its data stores and outside services.
+  - **Structure chart:** which functions call which, from the top down, with what goes in and comes back.
+- **Types at a glance.** Files, folders, tests, classes, interfaces, functions and methods each have their own icon and outline color, with a key at the bottom. The fill color always means a change.
 - **Follow the arrows.** Click a box to light it up, together with the arrows that start from it.
 - **Look inside.** Double-click a folder to see its files, then a file to see its classes and functions. **Show methods** goes one level deeper. Double-click a class, function or method to open its code.
 - **Real connections.** Imports, inheritance, calls, object creation, events, and HTTP requests matched to the route that handles them, also between TypeScript and Python.
@@ -86,7 +92,9 @@ Big Brother analyzes your code on your computer. It makes no network requests an
 
 Big Brother leaves out a connection it cannot work out from the code, rather than guessing. An arrow that is missing does not prove that two pieces are unrelated.
 
-- Method calls are followed on `this`/`self`, on classes, and on fields with a known type, but not on parameters or local variables.
+- Method calls are followed when the code shows the type: a declared type, or an object created right there. Calls on something another function returned are not.
+- The data flow view recognizes common databases and services, such as PostgreSQL, Redis and Stripe, but not every library.
+- A flowchart shows whole statements. Conditions inside one expression, such as `a ? b : c`, stay in one step.
 - Routes are left out when their prefix comes from settings, or when the router is set up in a loop or by a helper function.
 - Patterns written without classes are mostly missed.
 - Unsaved changes are not shown until you save.

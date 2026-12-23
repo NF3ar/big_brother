@@ -2,7 +2,7 @@
   "name": "big-brother",
   "displayName": "Big Brother",
   "description": "Live architecture diagram of your project, colored by what changed since the last commit.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "big-brother-local",
   "private": true,
   "engines": {

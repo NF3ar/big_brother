@@ -1,6 +1,8 @@
-import type { Analyzer, FileFacts } from "./analyzers/analyzer";
+import type { Analyzer, ContactFact, FileFacts } from "./analyzers/analyzer";
 import { Members } from "./members";
-import { relationKey, symbolId, type Graph, type Relation } from "./model";
+import { externalId, relationKey, symbolId, type Graph, type Relation } from "./model";
+import { outlineOf } from "./outline";
+import { externalPackage, fileDirection } from "./packages";
 import { findDeclaration, type LinkedFile } from "./exports";
 import { detectPatterns } from "./patterns";
 import { findRoutes } from "./routes";
@@ -13,7 +15,7 @@ export class GraphBuilder {
   constructor(private readonly analyzers: readonly Analyzer[]) {}
 
   build(source: FileSource, live = false): Graph {
-    const graph: Graph = { components: new Map(), relations: new Map(), uses: new Map(), patterns: new Map() };
+    const graph: Graph = { components: new Map(), relations: new Map(), uses: new Map(), patterns: new Map(), holdings: new Map(), flows: new Map() };
     const resolvers = new Map(this.analyzers.map((a) => [a, a.createResolver(source)]));
     const files = new Map<string, LinkedFile>();
 
@@ -40,6 +42,7 @@ export class GraphBuilder {
         ...(current.hasSyntaxErrors && { stale: true }),
         ...(current.failed && { failed: true }),
       });
+      const outline = outlineOf(facts);
       for (const s of facts.symbols) {
         const id = symbolId(path, s.name);
         if (s.kind === "interface" && graph.components.has(id)) continue;
@@ -47,6 +50,7 @@ export class GraphBuilder {
           id, kind: s.kind, name: s.name, path, line: s.line, hash: s.hash,
           ...(s.ownHash !== undefined && { ownHash: s.ownHash }),
           ...(s.kind === "method" && { parent: symbolId(path, classOf(s.name)) }),
+          ...outline.get(s.name),
         });
       }
     }
@@ -77,6 +81,19 @@ export class GraphBuilder {
     const idOf = (path: string, ...names: (string | undefined)[]) =>
       names.filter((n) => n !== undefined).map((n) => symbolId(path, n)).find((id) => graph.components.has(id)) ?? path;
     const receivers = new Map<string, { path: string; owner?: string }[]>();
+    const flow = (from: string, to: string, data: string | undefined, isOneWay = true) => {
+      if (from !== to) graph.flows.set(JSON.stringify([from, to, data ?? "", isOneWay]), { from, to, isOneWay, ...(data && { data }) });
+    };
+    const exchange = (from: string, to: string, signature = graph.components.get(to)?.signature) => {
+      if (signature && signature.takes.length > 0) flow(from, to, signature.takes.join(", "));
+      const given = signature?.gives ?? (signature?.hasResult ? "result" : undefined);
+      if (given) flow(to, from, given);
+    };
+    const contact = (c: Pick<ContactFact, "kind" | "name" | "data" | "direction">, from: string) => {
+      const outside = externalId(c.kind, c.name);
+      if (c.direction === "in") flow(outside, from, c.data);
+      else flow(from, outside, c.data, c.direction === "out");
+    };
 
     const listen = (key: string, place: { path: string; owner?: string }) =>
       receivers.set(key, [...(receivers.get(key) ?? []), place]);
@@ -89,12 +106,18 @@ export class GraphBuilder {
     const routes = findRoutes(files);
     for (const { name, ...place } of routes.served) listen(`http ${name}`, place);
 
+    const reached = new Set<string>();
     const members = new Members(files, graph.components);
     const isDeclared = (path: string, name: string) => graph.components.has(symbolId(path, name));
     for (const file of files.values()) {
       const { path, facts, resolve } = file;
       for (const r of facts.references) {
         const target = resolve(r.specifier);
+        const outside = target === undefined ? externalPackage(r.specifier) : undefined;
+        if (outside && (r.kind !== "imports" || !facts.references.some((x) => x.specifier === r.specifier && x.kind !== "imports"))) {
+          const direction = outside.name === "Files" ? fileDirection([r.symbol, r.member, r.method]) : undefined;
+          contact({ ...outside, ...(direction && { direction }) }, idOf(path, r.owner));
+        }
         if (target === undefined || target === path) continue;
         const found = [r.symbol, r.member].flatMap((name) => (name && findDeclaration(files, target, name, isDeclared)) || [])[0];
         const to = found ? idOf(found.path, found.name) : target;
@@ -103,6 +126,7 @@ export class GraphBuilder {
         const method = r.kind === "calls" ? r.method ?? r.member : undefined;
         const used = (found && method && method !== found.name && members.method(found, method)) || to;
         addTo(graph.uses, { from: idOf(path, r.owner), to: used, kind: r.kind, line: r.line });
+        if (r.kind === "calls" || r.kind === "instantiates") exchange(idOf(path, r.owner), used);
       }
       for (const u of facts.localUses) {
         const method = u.method && members.method({ path, name: u.symbol }, u.method);
@@ -110,26 +134,40 @@ export class GraphBuilder {
         const from = idOf(path, u.owner);
         const to = method || idOf(path, u.symbol);
         if (from !== to) addTo(graph.uses, { from, to, kind: u.kind, line: u.line });
+        if (from !== to && u.kind !== "inherits") exchange(from, to);
       }
-      for (const { owner, field, method, fromBase, line } of facts.memberCalls) {
-        if (!owner) continue;
-        const self = { path, name: classOf(owner) };
-        const holder = field === undefined ? self : members.fieldType(self, field);
+      for (const { owner, field, on, method, fromBase, line } of facts.memberCalls) {
+        const self = { path, name: classOf(owner ?? "") };
+        const holder = on ? members.resolve(path, on) : field === undefined ? self : members.fieldType(self, field);
         if (!holder) continue;
-        const to = members.method(holder, method, fromBase) ?? (field === undefined ? undefined : symbolId(holder.path, holder.name));
+        const to = members.method(holder, method, fromBase) ?? (field === undefined && !on ? undefined : symbolId(holder.path, holder.name));
         const from = idOf(path, owner);
         if (to === undefined || to === from) continue;
         addTo(graph.uses, { from, to, kind: "calls", line });
+        exchange(from, to, graph.components.get(to)!.parent ? undefined : members.signature(holder, method) ?? { takes: [] });
         const target = graph.components.get(to)!;
         if (target.path !== path) addTo(graph.relations, { from: path, to: target.parent ?? to, kind: "calls", line });
       }
+      for (const c of facts.contacts) contact(c, idOf(path, c.owner));
+      for (const t of facts.design.types) {
+        const from = symbolId(path, t.name);
+        for (const { field, to, isCreated } of members.held({ path, name: t.name })) {
+          if (graph.components.has(from)) graph.holdings.set(JSON.stringify([from, to, field]), { from, to, field, isCreated });
+        }
+      }
       for (const c of facts.channels) {
         if (c.role !== "send" || (c.client && routes.isRouter(file, c.client))) continue;
-        for (const r of receivers.get(`${c.kind} ${c.name}`) ?? receivers.get(`${c.kind} ANY ${c.name.slice(c.name.indexOf(" ") + 1)}`) ?? []) {
+        const key = [`${c.kind} ${c.name}`, `${c.kind} ANY ${c.name.slice(c.name.indexOf(" ") + 1)}`].find((k) => receivers.has(k));
+        if (key !== undefined) reached.add(key);
+        for (const r of (key !== undefined && receivers.get(key)) || []) {
+          flow(idOf(path, c.owner), idOf(r.path, r.owner), c.name);
           if (r.path !== path) addTo(graph.relations, { from: path, to: r.path, kind: c.kind, line: c.line });
           addTo(graph.uses, { from: idOf(path, c.owner), to: idOf(r.path, r.owner), kind: c.kind, line: c.line });
         }
       }
+    }
+    for (const { name, path, owner } of routes.served) {
+      if (!reached.has(`http ${name}`)) flow(externalId("client", "HTTP client"), idOf(path, owner), name.replace(/^ANY /, ""));
     }
     graph.patterns = detectPatterns([...files.values()], graph);
   }
@@ -140,7 +178,7 @@ function parseOrGiveUp(analyzer: Analyzer, path: string, text: string): FileFact
     return analyzer.parse(path, text);
   } catch {
     return {
-      symbols: [], references: [], localUses: [], memberCalls: [], channels: [], topLevelHash: "", hasSyntaxErrors: true, failed: true,
+      symbols: [], references: [], localUses: [], memberCalls: [], channels: [], contacts: [], topLevelHash: "", hasSyntaxErrors: true, failed: true,
       design: { types: [], functions: [], instances: [], exports: [], constructions: [] },
     };
   }

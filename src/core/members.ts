@@ -1,6 +1,6 @@
 import type { TypeFact, TypeRef } from "./analyzers/analyzer";
 import { findDeclaration, type LinkedFile } from "./exports";
-import { symbolId, type Component } from "./model";
+import { symbolId, type Component, type Signature } from "./model";
 
 interface TypePlace {
   path: string;
@@ -36,6 +36,18 @@ export class Members {
     });
   }
 
+  signature(type: TypePlace, method: string): Signature | undefined {
+    return this.search(type, (at) => this.factsOf(at).flatMap((t) => t.methods).find((m) => m.name === method)?.signature);
+  }
+
+  held(type: TypePlace): { field: string; to: string; isCreated: boolean }[] {
+    return this.factsOf(type).flatMap((t) => t.fields).flatMap((f) => {
+      const types = [...(f.type ? [f.type] : []), ...(f.mentions ?? [])];
+      const ids = new Set(types.flatMap((ref) => this.resolve(type.path, ref) ?? []).map((p) => symbolId(p.path, p.name)));
+      return [...ids].map((to) => ({ field: f.name, to, isCreated: f.isCreated === true }));
+    });
+  }
+
   private search<T>(type: TypePlace, test: (at: TypePlace, isStart: boolean) => T | undefined): T | undefined {
     const seen = new Set<string>();
     const visit = (at: TypePlace): T | undefined => {
@@ -58,7 +70,7 @@ export class Members {
     return this.types.get(symbolId(at.path, at.name)) ?? [];
   }
 
-  private resolve(path: string, ref: TypeRef): TypePlace | undefined {
+  resolve(path: string, ref: TypeRef): TypePlace | undefined {
     const isDeclared = (p: string, name: string) => this.components.has(symbolId(p, name));
     if (ref.specifier === undefined) return isDeclared(path, ref.name) ? { path, name: ref.name } : undefined;
     const target = this.files.get(path)?.resolve(ref.specifier);
