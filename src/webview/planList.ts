@@ -78,8 +78,7 @@ export class PlanList {
       add("Edit", "edit");
       if (plan.status === "done") add("Reopen", "reopen");
       else {
-        add("Copy prompt", "copy");
-        add("Build with Claude Code", "build");
+        add("Delegate to agent", "delegate");
         add("Mark done", "done");
       }
     }

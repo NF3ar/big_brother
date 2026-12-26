@@ -36,8 +36,28 @@
         "command": "bigBrother.refresh",
         "title": "Refresh",
         "category": "Big Brother"
+      },
+      {
+        "command": "bigBrother.delegate",
+        "title": "Delegate to Agent",
+        "category": "Big Brother"
       }
     ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "bigBrother.delegate",
+          "when": "resourceScheme == file && resourceExtname == .md && resourceDirname =~ /\\.big-brother.plans$/",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "bigBrother.delegate",
+          "when": "false"
+        }
+      ]
+    },
     "viewsContainers": {
       "activitybar": [
         {

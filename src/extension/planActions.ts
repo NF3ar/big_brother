@@ -14,6 +14,13 @@ export interface PlanContext {
   openBeside(uri: vscode.Uri): Promise<void>;
 }
 
+type Agent = "claude" | "other";
+
+const AGENTS: readonly (vscode.QuickPickItem & { agent: Agent })[] = [
+  { label: "Claude Code", detail: "Starts in a terminal. Needs the claude command.", agent: "claude" },
+  { label: "Another agent", detail: "Copies the prompt, so you can paste it to any agent.", agent: "other" },
+];
+
 type PlanMessage = Extract<WebviewMessage, { type: "createModule" | "describeChange" | "connect" | "disconnect" | "plan" }>;
 
 export async function handlePlanMessage(message: PlanMessage, context: PlanContext): Promise<string | undefined> {
@@ -75,27 +82,32 @@ export async function handlePlanMessage(message: PlanMessage, context: PlanConte
       if (answer === "Delete") await store.delete(slug);
       return undefined;
     }
-    if (!("plan" in file)) return undefined;
+    if (!("plan" in file)) return refuse(`${slug}.md cannot be read: ${file.error}`);
     if (action === "done") await store.edit(slug, { status: "done" });
     else if (action === "reopen") await store.edit(slug, { status: "draft" });
-    else await handOff(action, file.plan);
+    else if (file.plan.status === "done") return refuse(`"${file.plan.name}" is marked done. Reopen it first.`);
+    else await handOff(file.plan);
     return slug;
   }
 
-  async function handOff(action: "copy" | "build", plan: Plan): Promise<void> {
+  async function handOff(plan: Plan): Promise<void> {
     if (!isDescribed(await store.text(plan.slug))) {
       const answer = await vscode.window.showWarningMessage(
         `"${plan.name}" has no description yet, so the agent would have to guess.`, "Describe it", "Continue anyway");
       if (answer === "Describe it") await open(plan.slug);
       if (answer !== "Continue anyway") return;
     }
+    const chosen = await vscode.window.showQuickPick(AGENTS, {
+      title: `Delegate "${plan.name}"`, placeHolder: "Choose an agent",
+    });
+    if (!chosen) return;
     const start: PlanEdit = plan.status === "building" ? {} : {
       status: "building",
       ...(plan.kind === "change" && { fingerprint: fingerprint(plan.path, graph) }),
     };
     await store.edit(plan.slug, start, true);
     const prompt = promptFor(plan.slug);
-    if (action === "copy") {
+    if (chosen.agent === "other") {
       await vscode.env.clipboard.writeText(prompt);
       void vscode.window.showInformationMessage(`Copied. Paste it to your agent: ${prompt}`);
     } else {

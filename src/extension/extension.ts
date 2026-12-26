@@ -26,6 +26,12 @@ export function activate(context: vscode.ExtensionContext): void {
       ArchitecturePanel.show(context, folder, await (analyzers ??= loadAnalyzers(context.extensionUri, log)), log);
     }),
     vscode.commands.registerCommand("bigBrother.refresh", () => ArchitecturePanel.current?.refresh()),
+    vscode.commands.registerCommand("bigBrother.delegate", async (uri?: vscode.Uri) => {
+      const plan = uri ?? vscode.window.activeTextEditor?.document.uri;
+      if (!plan) return;
+      if (!ArchitecturePanel.current) await vscode.commands.executeCommand("bigBrother.open");
+      await ArchitecturePanel.current?.delegate(plan);
+    }),
     { dispose: () => ArchitecturePanel.current?.dispose() },
   );
   openWhenVisible(start.visible);

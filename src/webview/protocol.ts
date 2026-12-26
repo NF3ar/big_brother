@@ -9,7 +9,7 @@ export interface RenderMessage {
   notice?: string;
 }
 
-export type PlanAction = "edit" | "copy" | "build" | "done" | "reopen" | "delete";
+export type PlanAction = "edit" | "delegate" | "done" | "reopen" | "delete";
 
 export type HostMessage = RenderMessage | { type: "selectPlan"; slug: string } | { type: "error"; message: string };
 export type WebviewMessage =
