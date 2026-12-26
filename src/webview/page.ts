@@ -62,6 +62,7 @@ export const PAGE = `
   .status.plan { background: ${PLAN_STYLE.fill}; }
   .error-text { color: var(--vscode-errorForeground); }
   .actions { display: flex; flex-wrap: wrap; gap: 5px; }
+  .actions.padded { margin: 4px 12px; }
   .actions button { padding: 2px 7px; }
   .details { margin: 2px 12px 8px; padding-left: 10px; border-left: 2px solid var(--vscode-focusBorder); }
   .details div { margin: 4px 0; overflow-wrap: anywhere; }
@@ -126,7 +127,7 @@ export const PAGE = `
 <main>
 <div id="viewport"><div id="diagram"></div></div>
 <canvas id="graph" role="img" aria-label="Graph of the architecture. The Diagram view shows the same content as text."></canvas>
-<aside id="side"><section id="plans" aria-label="Plans"></section><section id="patterns" aria-label="Patterns"></section></aside>
+<aside id="side"><section id="plans" aria-label="Plans"></section><section id="workflows" aria-label="Workflows"></section><section id="patterns" aria-label="Patterns"></section></aside>
 <div id="selection" hidden></div>
 <form id="module-form" hidden>
   <label>Module name <input id="module-name" maxlength="80" autocomplete="off"></label>

@@ -1,8 +1,8 @@
-import { randomBytes } from "node:crypto";
 import { basename, relative, sep } from "node:path";
 import * as vscode from "vscode";
 import { checkPlan } from "../core/plans/check";
 import { PLANS_FOLDER, type PlanFile } from "../core/plans/planFile";
+import { parseWorkflow, WORKFLOWS_FOLDER, type WorkflowFile } from "../core/workflows/workflowFile";
 import { commonFolder, isRelevantPath } from "../core/source";
 import { buildClassView, buildDataFlowView, buildFlowView, buildStructureView } from "../core/diagrams";
 import { criticalPath } from "../core/criticalPath";
@@ -16,8 +16,11 @@ import type { Analyzer } from "../core/analyzers/analyzer";
 import { Architecture, type Snapshot } from "../git/architecture";
 import { git } from "../git/git";
 import type { HostMessage, WebviewMessage } from "../webview/protocol";
+import { pageHtml } from "./pageHtml";
 import { handlePlanMessage } from "./planActions";
+import { MarkdownFolder } from "./markdownFolder";
 import { PlanStore } from "./planStore";
+import { handleWorkflowMessage } from "./workflowActions";
 import { Scheduler } from "./scheduler";
 
 const COMMITTED_SCHEME = "big-brother-committed";
@@ -29,12 +32,14 @@ const NOTICES: Record<Exclude<Snapshot["baseline"], "ready">, string> = {
   "no-commit": "There are no commits yet, so there is nothing to compare with. Changes are not colored.",
 };
 
+type PlanningMessage = Parameters<typeof handlePlanMessage>[0] | Parameters<typeof handleWorkflowMessage>[0];
+
 export class ArchitecturePanel {
   static current: ArchitecturePanel | undefined;
 
   static show(context: vscode.ExtensionContext, folder: vscode.WorkspaceFolder, analyzers: readonly Analyzer[], log: vscode.LogOutputChannel): void {
     if (this.current) this.current.panel.reveal();
-    else this.current = new ArchitecturePanel(context.extensionUri, folder, analyzers, log);
+    else this.current = new ArchitecturePanel(context, folder, analyzers, log);
   }
 
   private readonly panel: vscode.WebviewPanel;
@@ -43,7 +48,9 @@ export class ArchitecturePanel {
   private readonly disposables: vscode.Disposable[] = [this.scheduler];
   private readonly planStore: PlanStore;
   private snapshot: Snapshot | undefined;
+  private readonly workflowStore: MarkdownFolder<WorkflowFile>;
   private plans: PlanFile[] = [];
+  private workflows: WorkflowFile[] = [];
   private level: ViewLevel | undefined;
   private scope: Scope | undefined;
   private hideOutside = false;
@@ -57,7 +64,7 @@ export class ArchitecturePanel {
   private readonly skipped = new Set<string>();
 
   private constructor(
-    extensionUri: vscode.Uri,
+    private readonly context: vscode.ExtensionContext,
     private readonly folder: vscode.WorkspaceFolder,
     analyzers: readonly Analyzer[],
     private readonly log: vscode.LogOutputChannel,
@@ -68,7 +75,8 @@ export class ArchitecturePanel {
       this.log.warn(`Skipped ${path}, which cannot be read (${reason})`);
     });
     this.planStore = new PlanStore(folder.uri);
-    const dist = vscode.Uri.joinPath(extensionUri, "dist");
+    this.workflowStore = new MarkdownFolder(folder.uri, WORKFLOWS_FOLDER, parseWorkflow);
+    const dist = vscode.Uri.joinPath(context.extensionUri, "dist");
     this.panel = vscode.window.createWebviewPanel(
       "bigBrother.architecture",
       `Architecture: ${folder.name}`,
@@ -82,7 +90,7 @@ export class ArchitecturePanel {
       }),
       this.panel.webview.onDidReceiveMessage((message: WebviewMessage) => this.receive(message)),
     );
-    this.panel.webview.html = pageHtml(this.panel.webview, vscode.Uri.joinPath(dist, "webview.js"));
+    this.panel.webview.html = pageHtml(this.panel.webview, vscode.Uri.joinPath(dist, "webview.js"), "Architecture");
     this.watchFiles();
     this.watchPlanEdits();
     void this.watchCommits();
@@ -189,17 +197,32 @@ export class ArchitecturePanel {
     this.render();
   }
 
-  private async changePlan(message: Parameters<typeof handlePlanMessage>[0]): Promise<void> {
+  projectFiles(): string[] {
+    return [...(this.snapshot?.graph.components.values() ?? [])].filter((c) => c.kind === "file").map((c) => c.path);
+  }
+
+  private async readPlans(): Promise<void> {
+    [this.plans, this.workflows] = await Promise.all([this.planStore.read(), this.workflowStore.read()]);
+  }
+
+  private async changePlan(message: PlanningMessage): Promise<void> {
     if (!this.snapshot) return;
     try {
-      this.plans = await this.planStore.read();
-      const slug = await handlePlanMessage(message, {
-        folder: this.folder, store: this.planStore, plans: this.plans, graph: this.snapshot.graph,
-        openBeside: async (uri) => {
-          await vscode.window.showTextDocument(uri, { viewColumn: this.otherColumn(), preview: false });
-        },
-      });
-      this.plans = await this.planStore.read();
+      await this.readPlans();
+      const openBeside = async (uri: vscode.Uri) => {
+        await vscode.window.showTextDocument(uri, { viewColumn: this.otherColumn(), preview: false });
+      };
+      let slug: string | undefined;
+      if (message.type === "newWorkflow" || message.type === "workflow") {
+        await handleWorkflowMessage(message, { store: this.workflowStore, workflows: this.workflows, files: this.projectFiles(), column: this.otherColumn() });
+      } else {
+        slug = await handlePlanMessage(message, {
+          folder: this.folder, store: this.planStore, plans: this.plans, graph: this.snapshot.graph, openBeside,
+          workflowStore: this.workflowStore, workflows: this.workflows,
+          storage: this.context.storageUri ?? this.context.globalStorageUri, memory: this.context.workspaceState,
+        });
+      }
+      await this.readPlans();
       this.render();
       if (slug !== undefined) this.post({ type: "selectPlan", slug });
     } catch (error) {
@@ -232,14 +255,14 @@ export class ArchitecturePanel {
     this.watch(new vscode.RelativePattern(this.folder, "**/*"), (uri) => {
       const path = relative(this.folder.uri.fsPath, uri.fsPath).split(sep).join("/");
       const mayBeFolder = !/\.[^/]+$/.test(path) && !/(?:^|\/)(?:\.git|node_modules)(?:\/|$)/.test(path);
-      return isRelevantPath(path) || mayBeFolder || path.endsWith(".gitignore") || path.startsWith(PLANS_FOLDER) || path === ".git/HEAD";
+      return isRelevantPath(path) || mayBeFolder || path.endsWith(".gitignore") || path.startsWith(PLANS_FOLDER) || path.startsWith(WORKFLOWS_FOLDER) || path === ".git/HEAD";
     });
   }
 
   private watchPlanEdits(): void {
-    const folder = vscode.Uri.joinPath(this.folder.uri, PLANS_FOLDER).fsPath + sep;
+    const folders = [PLANS_FOLDER, WORKFLOWS_FOLDER].map((name) => vscode.Uri.joinPath(this.folder.uri, name).fsPath + sep);
     this.disposables.push(vscode.workspace.onDidChangeTextDocument(({ document }) => {
-      if (document.uri.fsPath.startsWith(folder)) this.scheduler.request();
+      if (folders.some((folder) => document.uri.fsPath.startsWith(folder))) this.scheduler.request();
     }));
   }
 
@@ -271,7 +294,7 @@ export class ArchitecturePanel {
         await this.watchCommits();
         this.scheduler.request();
       }
-      this.plans = await this.planStore.read();
+      await this.readPlans();
       this.render();
       this.log.debug(`Updated in ${Date.now() - started} ms`);
     } catch (error) {
@@ -313,6 +336,7 @@ export class ArchitecturePanel {
     this.post({
       type: "render",
       view,
+      workflows: this.workflows,
       moduleRoot: this.scope?.kind === "folder" ? `${this.scope.path}/` : commonFolder(files.map((f) => f.path)),
       counts: {
         files: files.length - count("deleted"),
@@ -340,20 +364,4 @@ export class ArchitecturePanel {
   private post(message: HostMessage): void {
     if (!this.disposed) void this.panel.webview.postMessage(message);
   }
-}
-
-function pageHtml(webview: vscode.Webview, script: vscode.Uri): string {
-  const nonce = randomBytes(16).toString("base64");
-  const csp = `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; font-src data:`;
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="${csp}">
-<title>Architecture</title>
-</head>
-<body>
-<script nonce="${nonce}" src="${webview.asWebviewUri(script)}"></script>
-</body>
-</html>`;
 }

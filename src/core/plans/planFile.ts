@@ -1,6 +1,8 @@
-import { isMap, isSeq, parseDocument, type Document } from "yaml";
+import { isMap, isSeq, parseDocument } from "yaml";
 import { errorText } from "../errors";
 import type { RelationKind } from "../model";
+import type { Blocks } from "../sandbox/sandbox";
+import { blockOf, isOneOf, isRecord, isSlug, projectPath, readPaths, settingsText, withoutBlock, writeBlock } from "../settingsBlock";
 
 export const PLANS_FOLDER = ".big-brother/plans";
 
@@ -22,6 +24,10 @@ export interface Plan {
   status: PlanStatus;
   connections: Connection[];
   fingerprint?: string;
+  workflow?: string;
+  stage?: string;
+  noAccess?: string[];
+  readOnly?: string[];
 }
 
 export type PlanFile = { slug: string; plan: Plan } | { slug: string; error: string };
@@ -29,28 +35,7 @@ export type PlanFile = { slug: string; plan: Plan } | { slug: string; error: str
 const KINDS: readonly string[] = ["module", "change"] satisfies PlanKind[];
 const STATUSES: readonly string[] = ["draft", "building", "done"] satisfies PlanStatus[];
 const RELATIONS: readonly string[] = ["imports", "inherits", "calls", "instantiates", "event", "http"] satisfies RelationKind[];
-const BLOCK = /^(\uFEFF?---[ \t]*\r?\n)([\s\S]*?)(\r?\n---[ \t]*(?=\r?\n|$))/;
 const SECTIONS = { what: "## What it should do", done: "## Done when", agent: "## For the agent" };
-
-export function isSlug(text: string): boolean {
-  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(text);
-}
-
-export function slugify(name: string, taken: ReadonlySet<string> = new Set()): string {
-  const base = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-").slice(0, 50).replace(/^-|-$/g, "") || "plan";
-  let slug = base;
-  for (let i = 2; taken.has(slug); i++) slug = `${base}-${i}`;
-  return slug;
-}
-
-export function projectPath(input: string): string | undefined {
-  const text = input.trim().replaceAll("\\", "/");
-  if (!text || text.startsWith("/") || /^[a-z]:/i.test(text) || /[\u0000-\u001f]/.test(text)) return undefined;
-  const parts = text.split("/").filter((p) => p !== "" && p !== ".");
-  if (parts.length === 0 || parts.includes("..") || parts[0] === ".big-brother" || parts[0] === ".git") return undefined;
-  return parts.join("/");
-}
 
 export function parsePlan(slug: string, text: string): PlanFile {
   try {
@@ -64,7 +49,10 @@ export function parsePlan(slug: string, text: string): PlanFile {
 function readPlan(slug: string, text: string): Plan {
   const data: unknown = blockOf(text).document.toJS();
   if (!isRecord(data)) throw new Error("The settings block is empty");
-  const { kind, name, path, status = "draft", connections, fingerprint } = data;
+  const { kind, name, path, status = "draft", connections, fingerprint, workflow, stage } = data;
+  const misspelled = Object.keys(data).find((key) => /^(no|read)/i.test(key) && key !== "noAccess" && key !== "readOnly");
+  if (misspelled !== undefined) throw new Error(`Unknown setting ${misspelled}. Use noAccess or readOnly`);
+  const [noAccess, readOnly] = [readPaths(data.noAccess, "noAccess"), readPaths(data.readOnly, "readOnly")];
   if (!isOneOf(kind, KINDS)) throw new Error("kind must be module or change");
   if (typeof name !== "string" || !name.trim()) throw new Error("name is missing");
   const where = typeof path === "string" ? projectPath(path) : undefined;
@@ -75,6 +63,9 @@ function readPlan(slug: string, text: string): Plan {
     slug, kind: kind as PlanKind, name: name.trim(), path: where, status: status as PlanStatus,
     connections: (connections as unknown[] | null | undefined ?? []).map(readConnection),
     ...(typeof fingerprint === "string" && { fingerprint }),
+    ...(typeof workflow === "string" && isSlug(workflow) && typeof stage === "string" && isSlug(stage) && { workflow, stage }),
+    ...(noAccess.length > 0 && { noAccess }),
+    ...(readOnly.length > 0 && { readOnly }),
   };
 }
 
@@ -101,7 +92,7 @@ export function newPlanText({ kind, name, path }: Pick<Plan, "kind" | "name" | "
     ? "Build only what this file describes, in `path`, using the listed connections."
     : "Change only what this file describes, in `path`, using the listed connections.";
   return `---
-${document.toString({ lineWidth: 0 })}---
+${settingsText(document)}---
 ${SECTIONS.what}
 
 
@@ -117,7 +108,7 @@ If something is unclear, ask before building.
 }
 
 export function isDescribed(text: string): boolean {
-  const body = text.replace(BLOCK, "").split(SECTIONS.agent)[0]!;
+  const body = withoutBlock(text).split(SECTIONS.agent)[0]!;
   return body.replace(SECTIONS.what, "").replace(SECTIONS.done, "").trim() !== "";
 }
 
@@ -126,12 +117,31 @@ export interface PlanEdit {
   fingerprint?: string;
   add?: Connection;
   remove?: Connection;
+  at?: { workflow: string; stage: string } | null;
+  block?: { path: string; access: keyof Blocks };
+  unblock?: string;
+}
+
+export function blocksOf({ noAccess = [], readOnly = [] }: Partial<Blocks>): Blocks {
+  return { noAccess, readOnly };
 }
 
 export function editPlanBlock(text: string, edit: PlanEdit): { block: string; replaces: number } {
   const { document, match } = blockOf(text);
   if (edit.status) document.set("status", edit.status);
   if (edit.fingerprint) document.set("fingerprint", edit.fingerprint);
+  if (edit.at === null) for (const key of ["workflow", "stage"]) document.delete(key);
+  else if (edit.at) for (const key of ["workflow", "stage"] as const) document.set(key, edit.at[key]);
+  const path = edit.block?.path ?? edit.unblock;
+  if (path !== undefined) {
+    const data: unknown = document.toJS();
+    for (const key of ["noAccess", "readOnly"] as const) {
+      const now = isRecord(data) ? readPaths(data[key], key) : [];
+      const wanted = [...now.filter((p) => p !== path), ...(edit.block?.access === key ? readPaths([path], key) : [])];
+      if (wanted.length > 0) document.set(key, document.createNode(wanted, { flow: true }));
+      else document.delete(key);
+    }
+  }
   if (edit.add) {
     let list = document.get("connections", true);
     if (!isSeq(list)) {
@@ -157,23 +167,5 @@ export function editPlanBlock(text: string, edit: PlanEdit): { block: string; re
     if (index !== -1) list.items.splice(index, 1);
     if (list.items.length === 0) list.flow = true;
   }
-  const eol = match[1]!.endsWith("\r\n") ? "\r\n" : "\n";
-  const body = document.toString({ lineWidth: 0 }).trimEnd().replace(/\r?\n/g, eol);
-  return { block: match[1]! + body + match[3]!, replaces: match[0].length };
-}
-
-function blockOf(text: string): { document: Document.Parsed; match: RegExpExecArray } {
-  const match = BLOCK.exec(text);
-  if (!match) throw new Error("The settings block between the --- lines is missing");
-  const document = parseDocument(match[2]!);
-  if (document.errors.length > 0) throw new Error(document.errors[0]!.message.split("\n")[0]!);
-  return { document, match };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isOneOf(value: unknown, options: readonly string[]): boolean {
-  return typeof value === "string" && options.includes(value);
+  return { block: writeBlock(document, match), replaces: match[0].length };
 }

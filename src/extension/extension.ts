@@ -3,6 +3,7 @@ import type { Analyzer } from "../core/analyzers/analyzer";
 import { createPythonAnalyzer } from "../core/analyzers/python";
 import { typescriptAnalyzer } from "../core/analyzers/typescript";
 import { ArchitecturePanel } from "./panel";
+import { WORKFLOW_EDITOR, WorkflowEditorProvider } from "./workflowEditor";
 
 export function activate(context: vscode.ExtensionContext): void {
   const log = vscode.window.createOutputChannel("Big Brother", { log: true });
@@ -32,9 +33,24 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!ArchitecturePanel.current) await vscode.commands.executeCommand("bigBrother.open");
       await ArchitecturePanel.current?.delegate(plan);
     }),
+    vscode.window.registerCustomEditorProvider(WORKFLOW_EDITOR, new WorkflowEditorProvider(context.extensionUri, projectFiles, log)),
+    vscode.commands.registerCommand("bigBrother.designWorkflow", (uri?: vscode.Uri) => reopen(uri, WORKFLOW_EDITOR)),
+    vscode.commands.registerCommand("bigBrother.openWorkflowAsMarkdown", (uri?: vscode.Uri) => reopen(uri, "default")),
     { dispose: () => ArchitecturePanel.current?.dispose() },
   );
   openWhenVisible(start.visible);
+}
+
+async function reopen(uri: vscode.Uri | undefined, editor: string): Promise<void> {
+  const target = uri ?? vscode.window.activeTextEditor?.document.uri;
+  if (target) await vscode.commands.executeCommand("vscode.openWith", target, editor);
+}
+
+async function projectFiles(): Promise<readonly string[]> {
+  const known = ArchitecturePanel.current?.projectFiles() ?? [];
+  if (known.length > 0) return known;
+  const found = await vscode.workspace.findFiles("**/*.{ts,tsx,js,jsx,mjs,cjs,py}", "**/{node_modules,dist,build,out,.venv,venv}/**", 5000);
+  return found.map((uri) => vscode.workspace.asRelativePath(uri, false)).sort();
 }
 
 async function loadAnalyzers(extension: vscode.Uri, log: vscode.LogOutputChannel): Promise<Analyzer[]> {

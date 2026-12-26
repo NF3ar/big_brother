@@ -2,7 +2,7 @@
   "name": "big-brother",
   "displayName": "Big Brother",
   "description": "Live architecture diagram of your project, colored by what changed since the last commit.",
-  "version": "0.6.0",
+  "version": "0.7.1",
   "publisher": "big-brother-local",
   "private": true,
   "icon": "media/icon.png",
@@ -41,6 +41,16 @@
         "command": "bigBrother.delegate",
         "title": "Delegate to Agent",
         "category": "Big Brother"
+      },
+      {
+        "command": "bigBrother.designWorkflow",
+        "title": "Open Visual Editor",
+        "category": "Big Brother"
+      },
+      {
+        "command": "bigBrother.openWorkflowAsMarkdown",
+        "title": "Open as Markdown",
+        "category": "Big Brother"
       }
     ],
     "menus": {
@@ -49,11 +59,29 @@
           "command": "bigBrother.delegate",
           "when": "resourceScheme == file && resourceExtname == .md && resourceDirname =~ /\\.big-brother.plans$/",
           "group": "navigation"
+        },
+        {
+          "command": "bigBrother.designWorkflow",
+          "when": "resourceScheme == file && resourceExtname == .md && resourceDirname =~ /\\.big-brother.workflows$/ && activeCustomEditorId != 'bigBrother.workflow'",
+          "group": "navigation"
+        },
+        {
+          "command": "bigBrother.openWorkflowAsMarkdown",
+          "when": "activeCustomEditorId == 'bigBrother.workflow'",
+          "group": "navigation"
         }
       ],
       "commandPalette": [
         {
           "command": "bigBrother.delegate",
+          "when": "false"
+        },
+        {
+          "command": "bigBrother.designWorkflow",
+          "when": "false"
+        },
+        {
+          "command": "bigBrother.openWorkflowAsMarkdown",
           "when": "false"
         }
       ]
@@ -85,6 +113,18 @@
         "view": "bigBrother.start",
         "when": "workspaceFolderCount == 0",
         "contents": "Open a folder to see its architecture.\n[Open Folder](command:vscode.openFolder)"
+      }
+    ],
+    "customEditors": [
+      {
+        "viewType": "bigBrother.workflow",
+        "displayName": "Workflow Editor",
+        "selector": [
+          {
+            "filenamePattern": "**/.big-brother/workflows/*.md"
+          }
+        ],
+        "priority": "option"
       }
     ]
   },

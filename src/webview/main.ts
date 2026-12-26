@@ -12,6 +12,7 @@ import { fadeLabels, lightUp, markBusy, markCritical, paintClassDiagram, pointAt
 import { addUmlIcons } from "./umlIcons";
 import { viewKey } from "./viewKey";
 import { PlanList } from "./planList";
+import { WorkflowList } from "./workflowList";
 import { PatternList } from "./patternList";
 import type { HostMessage, RenderMessage, WebviewMessage } from "./protocol";
 
@@ -27,6 +28,7 @@ const level = element<HTMLSelectElement>("level");
 const message = element("message");
 const selection = element("selection");
 const plans = new PlanList(element("plans"), (message) => vscode.postMessage(message));
+const workflows = new WorkflowList(element("workflows"), (message) => vscode.postMessage(message));
 let place: { x: number; y: number } | undefined;
 const moduleForm = new ModuleForm(element<HTMLFormElement>("module-form"), (name, path) => {
   if (place) graph.reserve(name, place.x, place.y);
@@ -320,7 +322,8 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
   if (wanted !== style) applyStyle(wanted);
   moduleForm.root = data.moduleRoot;
   element("plan-count").textContent = String(data.view.plans.filter((p) => !("plan" in p) || p.plan.status !== "done").length);
-  plans.show(data.view.plans);
+  plans.show(data.view.plans, data.workflows);
+  workflows.show(data.workflows);
   level.value = data.view.level;
   element("files").textContent = String(data.counts.files);
   for (const status of ["added", "modified", "deleted"] as const) {

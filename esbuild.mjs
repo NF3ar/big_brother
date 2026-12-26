@@ -14,8 +14,8 @@ const builds = [
   },
   {
     ...common,
-    entryPoints: ["src/webview/main.ts"],
-    outfile: "dist/webview.js",
+    entryPoints: { webview: "src/webview/main.ts", workflow: "src/webview/workflow/main.ts" },
+    outdir: "dist",
     platform: "browser",
     format: "iife",
     target: "es2022",

@@ -6,10 +6,12 @@ import { diffGraphs } from "../core/diff";
 import { GraphBuilder } from "../core/graphBuilder";
 import { toMermaid } from "../core/mermaid";
 import { checkPlan, fingerprint } from "../core/plans/check";
-import { editPlanBlock, isDescribed, isSlug, newPlanText, parsePlan, projectPath, slugify, type Plan, type PlanEdit } from "../core/plans/planFile";
+import { editPlanBlock, isDescribed, newPlanText, parsePlan, type Plan, type PlanEdit } from "../core/plans/planFile";
 import { promptFor } from "../core/plans/prompt";
+import { isSlug, projectPath, slugify } from "../core/settingsBlock";
 import { sourceFrom } from "../core/source";
 import { buildView } from "../core/view";
+import { parseWorkflow } from "../core/workflows/workflowFile";
 import { PlanList } from "../webview/planList";
 import type { WebviewMessage } from "../webview/protocol";
 
@@ -165,4 +167,31 @@ test("a plan can be delegated from the list until it is done", () => {
   assert.deepEqual(sent, [{ type: "plan", action: "delegate", slug: "mail" }]);
   show("done");
   assert.equal(button(), undefined);
+});
+
+test("a plan in a workflow offers its next stages and shows its blocks", () => {
+  const { window } = new JSDOM('<section id="plans"></section>');
+  window.Element.prototype.scrollIntoView = () => undefined;
+  Object.assign(globalThis, { window, document: window.document });
+  const root = window.document.querySelector<HTMLElement>("#plans")!;
+  const sent: WebviewMessage[] = [];
+  const list = new PlanList(root, (message) => sent.push(message));
+  const workflow = parseWorkflow("careful", "---\nname: Careful\nstages:\n  - id: tests\n  - id: build\n    next: [verify, tests]\n  - id: verify\n---\n");
+  const show = (over: Partial<Plan>) => {
+    const p = plan({ status: "building", workflow: "careful", noAccess: ["src/test"], ...over });
+    list.show([{ slug: "mail", plan: p, check: checkPlan(p, build({})) }], [workflow]);
+  };
+  const labels = () => [...root.querySelectorAll(".actions button")].map((b) => b.textContent!).filter((l) => /^(Next|Run)/.test(l));
+  show({ stage: "build" });
+  list.select("mail");
+  assert.deepEqual(labels(), ["Next: verify", "Next: tests", "Run build again"]);
+  assert.match(root.textContent!, /Stage build of Careful/);
+  assert.match(root.textContent!, /\[no access\] src\/test/);
+  root.querySelector<HTMLElement>('[data-id="mail next verify"]')!.click();
+  assert.deepEqual(sent, [{ type: "stage", slug: "mail", stage: "verify" }]);
+  show({ stage: "verify" });
+  assert.deepEqual(labels(), ["Run verify again"]);
+  show({ stage: "gone" });
+  assert.deepEqual(labels(), []);
+  assert.match(root.textContent!, /no longer in the workflow/);
 });

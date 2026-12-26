@@ -1,27 +1,18 @@
 import * as vscode from "vscode";
-import { baseName, type Graph } from "../core/model";
-import { fingerprint, isUnder } from "../core/plans/check";
-import { isDescribed, projectPath, type Plan, type PlanEdit, type PlanFile } from "../core/plans/planFile";
-import { promptFor } from "../core/plans/prompt";
+import { baseName } from "../core/model";
+import { isUnder } from "../core/plans/check";
+import { isDescribed, newPlanText, type Plan, type PlanFile } from "../core/plans/planFile";
+import { projectPath } from "../core/settingsBlock";
 import type { PlanAction, WebviewMessage } from "../webview/protocol";
-import type { PlanStore } from "./planStore";
+import { choosePath } from "./choosePath";
+import { chooseAgent, startStage, type DelegateContext } from "./delegate";
 
-export interface PlanContext {
-  folder: vscode.WorkspaceFolder;
-  store: PlanStore;
+export interface PlanContext extends DelegateContext {
   plans: readonly PlanFile[];
-  graph: Graph;
   openBeside(uri: vscode.Uri): Promise<void>;
 }
 
-type Agent = "claude" | "other";
-
-const AGENTS: readonly (vscode.QuickPickItem & { agent: Agent })[] = [
-  { label: "Claude Code", detail: "Starts in a terminal. Needs the claude command.", agent: "claude" },
-  { label: "Another agent", detail: "Copies the prompt, so you can paste it to any agent.", agent: "other" },
-];
-
-type PlanMessage = Extract<WebviewMessage, { type: "createModule" | "describeChange" | "connect" | "disconnect" | "plan" }>;
+type PlanMessage = Extract<WebviewMessage, { type: "createModule" | "describeChange" | "connect" | "disconnect" | "plan" | "stage" | "block" | "unblock" }>;
 
 export async function handlePlanMessage(message: PlanMessage, context: PlanContext): Promise<string | undefined> {
   const { store, plans, graph } = context;
@@ -36,13 +27,13 @@ export async function handlePlanMessage(message: PlanMessage, context: PlanConte
       if (!path) return refuse("The folder must be inside the project.");
       if (isCode(path)) return refuse(`${path} already has code. Select it in the graph and choose "Describe a change".`);
       if (active.some((p) => p.path === path)) return refuse(`There is already a plan for ${path}.`);
-      return open(await store.create({ kind: "module", name, path }));
+      return open(await create({ kind: "module", name, path }));
     }
     case "describeChange": {
       const path = projectPath(message.path);
       if (!path || !isCode(path)) return refuse("That code no longer exists.");
       const existing = active.find((p) => p.path === path);
-      return open(existing?.slug ?? await store.create({ kind: "change", name: `Change ${baseName(path)}`, path }));
+      return open(existing?.slug ?? await create({ kind: "change", name: `Change ${baseName(path)}`, path }));
     }
     case "connect":
     case "disconnect": {
@@ -57,6 +48,24 @@ export async function handlePlanMessage(message: PlanMessage, context: PlanConte
       }
       return plan.slug;
     }
+    case "stage": {
+      const plan = find(message.slug);
+      if (plan) await startStage(plan, message.stage, context);
+      return plan?.slug;
+    }
+    case "block": {
+      const plan = find(message.slug);
+      if (!plan) return undefined;
+      const files = [...graph.components.values()].filter((c) => c.kind === "file").map((c) => c.path);
+      const path = await choosePath(context.folder, files, message.access === "noAccess" ? "No access for agents" : "Read only for agents");
+      if (path) await store.edit(plan.slug, { block: { path, access: message.access } });
+      return plan.slug;
+    }
+    case "unblock": {
+      const plan = find(message.slug);
+      if (plan) await store.edit(plan.slug, { unblock: message.path });
+      return plan?.slug;
+    }
     case "plan": {
       const file = plans.find((p) => p.slug === message.slug);
       return file && act(message.action, file);
@@ -65,6 +74,10 @@ export async function handlePlanMessage(message: PlanMessage, context: PlanConte
 
   function find(slug: string): Plan | undefined {
     return active.find((p) => p.slug === slug);
+  }
+
+  function create(plan: Pick<Plan, "kind" | "name" | "path">): Promise<string> {
+    return store.create(plan.name, newPlanText(plan));
   }
 
   async function open(slug: string): Promise<string> {
@@ -84,37 +97,18 @@ export async function handlePlanMessage(message: PlanMessage, context: PlanConte
     }
     if (!("plan" in file)) return refuse(`${slug}.md cannot be read: ${file.error}`);
     if (action === "done") await store.edit(slug, { status: "done" });
-    else if (action === "reopen") await store.edit(slug, { status: "draft" });
+    else if (action === "reopen") await store.edit(slug, { status: "draft", at: null });
     else if (file.plan.status === "done") return refuse(`"${file.plan.name}" is marked done. Reopen it first.`);
-    else await handOff(file.plan);
+    else if (await isReady(file.plan)) await chooseAgent(file.plan, context);
     return slug;
   }
 
-  async function handOff(plan: Plan): Promise<void> {
-    if (!isDescribed(await store.text(plan.slug))) {
-      const answer = await vscode.window.showWarningMessage(
-        `"${plan.name}" has no description yet, so the agent would have to guess.`, "Describe it", "Continue anyway");
-      if (answer === "Describe it") await open(plan.slug);
-      if (answer !== "Continue anyway") return;
-    }
-    const chosen = await vscode.window.showQuickPick(AGENTS, {
-      title: `Delegate "${plan.name}"`, placeHolder: "Choose an agent",
-    });
-    if (!chosen) return;
-    const start: PlanEdit = plan.status === "building" ? {} : {
-      status: "building",
-      ...(plan.kind === "change" && { fingerprint: fingerprint(plan.path, graph) }),
-    };
-    await store.edit(plan.slug, start, true);
-    const prompt = promptFor(plan.slug);
-    if (chosen.agent === "other") {
-      await vscode.env.clipboard.writeText(prompt);
-      void vscode.window.showInformationMessage(`Copied. Paste it to your agent: ${prompt}`);
-    } else {
-      const terminal = vscode.window.createTerminal({ name: `Build ${plan.slug}`, cwd: context.folder.uri });
-      terminal.show();
-      terminal.sendText(`claude "${prompt}"`);
-    }
+  async function isReady(plan: Plan): Promise<boolean> {
+    if (isDescribed(await store.text(plan.slug))) return true;
+    const answer = await vscode.window.showWarningMessage(
+      `"${plan.name}" has no description yet, so the agent would have to guess.`, "Describe it", "Continue anyway");
+    if (answer === "Describe it") await open(plan.slug);
+    return answer === "Continue anyway";
   }
 }
 

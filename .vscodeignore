@@ -3,6 +3,7 @@
 !README.md
 !dist/extension.js
 !dist/webview.js
+!dist/workflow.js
 !dist/*.wasm
 !media/icon.svg
 !media/icon.png

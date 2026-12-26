@@ -3,16 +3,16 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { planFolder } from "../extension/planFolder";
+import { ownFolder } from "../extension/ownFolder";
 
-test("the plan folder may not lead outside the project", async (t) => {
+test("Big Brother's own folders may not lead outside the project", async (t) => {
   const base = mkdtempSync(join(tmpdir(), "big-brother-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const folderIn = (name: string, prepare: (root: string) => void) => {
     const root = join(base, name);
     mkdirSync(root);
     prepare(root);
-    return planFolder(root);
+    return ownFolder(root, ".big-brother/plans");
   };
   mkdirSync(join(base, "project-other/plans"), { recursive: true });
   const other = join(base, "project-other");
