@@ -1,3 +1,4 @@
+import { append } from "../collections";
 import { findDeclaration, type LinkedFile } from "../exports";
 import type { TypeFact, TypeRef } from "../analyzers/analyzer";
 import type { Confidence, Evidence, Graph, Participant, Pattern, PatternKind } from "../model";
@@ -30,7 +31,7 @@ export class PatternContext {
     for (const file of this.files) {
       for (const { type, line } of file.facts.design.constructions) {
         const id = this.projectType(file, type)?.id;
-        if (id) this.constructedIn.set(id, [...(this.constructedIn.get(id) ?? []), { path: file.path, line }]);
+        if (id) append(this.constructedIn, id, { path: file.path, line });
       }
     }
   }

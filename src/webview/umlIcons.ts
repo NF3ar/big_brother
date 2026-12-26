@@ -1,6 +1,7 @@
 import { groupRole } from "../core/mermaid";
-import { ICON_SIZE, ROLES, type Role } from "../core/roles";
-import type { View } from "../core/view";
+import { ICON_SIZE, isFolderRole, ROLES, type Role } from "../core/roles";
+import type { View, ViewNode } from "../core/view";
+import { boxesOf } from "./lightUp";
 
 const SVG = "http://www.w3.org/2000/svg";
 const SHOWN_BY_SHAPE: ReadonlySet<Role> = new Set<Role>(["store", "terminal", "step", "decision", "loop", "exit"]);
@@ -26,34 +27,41 @@ export function iconElement(role: Role): SVGSVGElement {
 }
 
 export function addUmlIcons(diagram: Element, view: View): void {
-  view.nodes.forEach((n, i) => {
-    if (!n.role || n.isPlanned || SHOWN_BY_SHAPE.has(n.role)) return;
-    const box = diagram.querySelector<SVGElement>(`g.node[data-id="n${i}"]`);
+  const boxes = boxesOf(diagram);
+  const places = view.nodes.flatMap((node, i) => {
+    if (!node.role || node.isPlanned || SHOWN_BY_SHAPE.has(node.role)) return [];
+    const box = boxes.get(`n${i}`);
     const shape = box?.querySelector<SVGGraphicsElement>("rect, polygon, path");
-    if (!box || !shape) return;
-    if (n.role === "folder" || n.role === "testFolder") return addTab(shape);
-    const { x, y, width, height } = shape.getBBox();
-    const isRound = view.kind === "dataflow" && n.role !== "external" && n.role !== "actor";
-    const icon = iconPath(n.role);
+    return box && shape ? [{ node, role: node.role, box, shape, bounds: shape.getBBox() }] : [];
+  });
+  const groups = new Map<string, ViewNode>();
+  for (const n of view.nodes) if (n.group !== undefined && !groups.has(n.group)) groups.set(n.group, n);
+  const frames = [...groups.values()].flatMap((n, i) => {
+    const role = groupRole(n);
+    const frame = role && diagram.querySelector<SVGGraphicsElement>(`.clusters [data-id="g${i}"] rect`);
+    return role && frame ? [{ frame, role, bounds: frame.getBBox() }] : [];
+  });
+
+  for (const { node, role, box, shape, bounds } of places) {
+    if (isFolderRole(role)) {
+      addTab(shape, bounds, role);
+      continue;
+    }
+    const { x, y, width, height } = bounds;
+    const isRound = view.kind === "dataflow" && role !== "external" && role !== "actor";
+    const icon = iconPath(role);
     icon.classList.add("uml-icon");
-    if (n.status !== "unchanged") icon.setAttribute("stroke", "#ffffff");
-    const sides = view.kind === "structure" && n.isOutside ? 8 : 0;
+    if (node.status !== "unchanged") icon.setAttribute("stroke", "#ffffff");
+    const sides = view.kind === "structure" && node.isOutside ? 8 : 0;
     const left = isRound ? x + CORNER.margin + 3 : x + width - CORNER.size - CORNER.margin - sides;
     const top = isRound ? y + (height - CORNER.size) / 2 : y + CORNER.margin;
     icon.setAttribute("transform", `translate(${left},${top}) scale(${CORNER.size / ICON_SIZE})`);
     box.append(icon);
-  });
-  const seen = new Set<string>();
-  for (const n of view.nodes) {
-    if (n.group === undefined || seen.has(n.group)) continue;
-    const frame = diagram.querySelector<SVGGraphicsElement>(`.clusters [data-id="g${seen.size}"] rect`);
-    seen.add(n.group);
-    if (frame && groupRole(n)) addTab(frame);
   }
+  for (const { frame, role, bounds } of frames) addTab(frame, bounds, role);
 }
 
-function addTab(shape: SVGGraphicsElement): void {
-  const { x, y, width } = shape.getBBox();
+function addTab(shape: SVGGraphicsElement, { x, y, width }: DOMRect, role: Role): void {
   const tab = shape.cloneNode() as SVGElement;
   for (const name of ["points", "d", "filter"]) tab.removeAttribute(name);
   const rect = tab.tagName === "rect" ? tab : document.createElementNS(SVG, "rect");
@@ -61,6 +69,7 @@ function addTab(shape: SVGGraphicsElement): void {
   rect.setAttribute("y", String(y - TAB.height));
   rect.setAttribute("width", String(Math.min(TAB.width, width / 2)));
   rect.setAttribute("height", String(TAB.height));
+  rect.style.setProperty("fill", ROLES[role].color, "important");
   rect.classList.add("uml-tab");
   shape.after(rect);
 }

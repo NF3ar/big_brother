@@ -35,9 +35,9 @@ export class RouteCollector {
     }
   }
 
-  visit(node: Node, owner: string | undefined): void {
-    if (node.type === "call") this.visitCall(node, owner);
-    if (node.type !== "assignment" && node.type !== "augmented_assignment") return;
+  visit(node: Node, type: string, owner: string | undefined): void {
+    if (type === "call") this.visitCall(node, owner);
+    if (type !== "assignment" && type !== "augmented_assignment") return;
     const left = node.childForFieldName("left")!;
     const right = node.childForFieldName("right");
     if (left.type !== "identifier" || !right) return;

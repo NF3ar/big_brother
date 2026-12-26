@@ -4,13 +4,13 @@ import { lazyScope, type Scope } from "./scopes";
 const COMPREHENSIONS = new Set(["list_comprehension", "set_comprehension", "dictionary_comprehension", "generator_expression"]);
 const PATTERNS = new Set(["pattern_list", "tuple_pattern", "list_pattern", "list_splat_pattern", "dictionary_splat_pattern", "as_pattern_target"]);
 
-export function isComprehension(node: Node): boolean {
-  return COMPREHENSIONS.has(node.type);
+export function isComprehension(type: string): boolean {
+  return COMPREHENSIONS.has(type);
 }
 
-export function pythonScope(node: Node): Scope | undefined {
-  if (isComprehension(node)) return lazyScope(node.startIndex, () => loopNames(node));
-  if (node.type !== "function_definition" && node.type !== "lambda") return undefined;
+export function pythonScope(node: Node, type: string): Scope | undefined {
+  if (isComprehension(type)) return lazyScope(node.startIndex, () => loopNames(node));
+  if (type !== "function_definition" && type !== "lambda") return undefined;
   return lazyScope(node.startIndex, () => functionNames(node));
 }
 
@@ -34,16 +34,17 @@ export function assignedNames(body: Node): { counts: Map<string, number>; import
   const add = (names: string[]) => names.forEach((n) => counts.set(n, (counts.get(n) ?? 0) + 1));
   const visit = (node: Node): void => {
     for (const child of node.namedChildren) {
-      if (child.type === "lambda") continue;
-      if (child.type === "function_definition" || child.type === "class_definition") {
+      const { type } = child;
+      if (type === "lambda") continue;
+      if (type === "function_definition" || type === "class_definition") {
         add(targets(child.childForFieldName("name")));
         continue;
       }
-      if (child.type === "assignment" || child.type === "augmented_assignment" || child.type === "for_statement") add(targets(child.childForFieldName("left")));
-      else if (child.type === "named_expression") add(targets(child.childForFieldName("name")));
-      else if (child.type === "as_pattern_target") add(targets(child));
-      else if (child.type === "global_statement" || child.type === "nonlocal_statement") child.namedChildren.forEach((n) => outer.add(n.text));
-      else if (child.type === "import_statement" || child.type === "import_from_statement") {
+      if (type === "assignment" || type === "augmented_assignment" || type === "for_statement") add(targets(child.childForFieldName("left")));
+      else if (type === "named_expression") add(targets(child.childForFieldName("name")));
+      else if (type === "as_pattern_target") add(targets(child));
+      else if (type === "global_statement" || type === "nonlocal_statement") child.namedChildren.forEach((n) => outer.add(n.text));
+      else if (type === "import_statement" || type === "import_from_statement") {
         for (const item of child.namedChildren) imported.add(item.childForFieldName("alias")?.text ?? item.text.split(".")[0]!);
       }
       visit(child);
@@ -55,6 +56,7 @@ export function assignedNames(body: Node): { counts: Map<string, number>; import
 
 function targets(node: Node | null): string[] {
   if (!node) return [];
-  if (node.type === "identifier") return [node.text];
-  return PATTERNS.has(node.type) ? node.namedChildren.flatMap(targets) : [];
+  const { type } = node;
+  if (type === "identifier") return [node.text];
+  return PATTERNS.has(type) ? node.namedChildren.flatMap(targets) : [];
 }

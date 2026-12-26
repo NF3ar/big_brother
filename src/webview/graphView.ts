@@ -1,4 +1,4 @@
-import { ICON_SIZE, ROLES, type Role } from "../core/roles";
+import { ICON_SIZE, isFolderRole, ROLES, type Role } from "../core/roles";
 import {
   forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY,
   type Simulation, type SimulationLinkDatum, type SimulationNodeDatum,
@@ -388,8 +388,7 @@ export class GraphView {
       const { status } = n.view;
       c.globalAlpha = inFocus(n) ? 1 : 0.15;
       c.fillStyle = n.view.isPlanned ? PLAN_STYLE.fill : colorOf(n.view, colors.node);
-      c.beginPath();
-      c.arc(n.x!, n.y!, n.radius, 0, 2 * Math.PI);
+      this.traceBox(n);
       if (n.view.isOutside && status === "unchanged") {
         c.strokeStyle = colors.node;
         c.lineWidth = 1.5;
@@ -431,6 +430,16 @@ export class GraphView {
     }
     c.globalAlpha = 1;
     this.drawConnecting();
+  }
+
+  private traceBox({ x, y, radius, view }: GraphNode): void {
+    const { context: c } = this;
+    c.beginPath();
+    if (!isFolderRole(view.role)) return c.arc(x!, y!, radius, 0, 2 * Math.PI);
+    const left = x! - radius;
+    const top = y! - radius * 0.75;
+    c.rect(left, top, radius * 2, radius * 1.5);
+    c.rect(left, top - radius * 0.3, radius * 0.9, radius * 0.3);
   }
 
   private drawStep(n: GraphNode, step: number): void {

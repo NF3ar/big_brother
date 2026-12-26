@@ -2,6 +2,8 @@ import ts from "typescript";
 import type { TypeRef } from "./analyzer";
 import type { Binding } from "./typescript";
 
+export type TypeReader = ReturnType<typeof typeReader>;
+
 export function typeReader(file: ts.SourceFile, bindings: ReadonlyMap<string, Binding>) {
   const localTypes = new Set<string>();
   for (const s of file.statements) {

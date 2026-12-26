@@ -3,6 +3,10 @@ import type { View } from "../core/view";
 
 const ARROW_PARTS = '[data-id^="L_"], [data-id^="id_"]';
 
+export function boxesOf(diagram: Element): Map<string, SVGGElement> {
+  return new Map([...diagram.querySelectorAll<SVGGElement>("g.node[data-id]")].map((box) => [box.dataset.id!, box]));
+}
+
 export function lightUp(diagram: Element, nodeId: string | undefined): void {
   for (const part of diagram.querySelectorAll(".lit, .near")) part.classList.remove("lit", "near");
   diagram.classList.toggle("has-selection", nodeId !== undefined);
@@ -37,8 +41,10 @@ export function paintClassDiagram(diagram: Element, view: View, focus: ReadonlyS
       if (focus && !(focus.has(e.from) && focus.has(e.to))) part.style.opacity = "0.15";
     }
   });
+  if (!focus) return;
+  const boxes = boxesOf(diagram);
   view.nodes.forEach((n, i) => {
-    if (focus && !focus.has(n.key)) diagram.querySelector<SVGElement>(`g.node[data-id="n${i}"]`)!.style.opacity = "0.2";
+    if (!focus.has(n.key)) boxes.get(`n${i}`)!.style.opacity = "0.2";
   });
 }
 
@@ -62,18 +68,22 @@ export function pointAt(diagram: Element, nodeId: string | undefined): void {
 }
 
 export function markCritical(diagram: Element, { nodes, critical = [] }: View): void {
-  const ids = critical.map((key) => nodes.findIndex((n) => n.key === key));
+  if (critical.length === 0) return;
+  const indexes = new Map(nodes.map((n, i) => [n.key, i]));
+  const ids = critical.map((key) => indexes.get(key));
   const steps = new Set(ids.slice(1).map((to, i) => `${ids[i]} ${to}`));
   for (const part of diagram.querySelectorAll<SVGElement>(ARROW_PARTS)) {
     const [, from, to] = part.dataset.id!.split("_");
     if (steps.has(`${from!.slice(1)} ${to!.slice(1)}`)) part.classList.add("critical");
   }
-  ids.forEach((id, i) => {
-    const box = diagram.querySelector<SVGGElement>(`g.node[data-id="n${id}"]`);
+  const boxes = boxesOf(diagram);
+  const places = ids.flatMap((id, i) => {
+    const box = boxes.get(`n${id}`);
     const shape = box?.querySelector<SVGGraphicsElement>("rect, polygon, path");
-    if (!box || !shape) return;
+    return box && shape ? [{ box, i, bounds: shape.getBBox() }] : [];
+  });
+  for (const { box, i, bounds: { x, y, height } } of places) {
     box.classList.add("critical");
-    const { x, y, height } = shape.getBBox();
     const step = document.createElementNS("http://www.w3.org/2000/svg", "g");
     step.classList.add("critical-step");
     step.setAttribute("transform", `translate(${x},${y + height})`);
@@ -85,5 +95,5 @@ export function markCritical(diagram: Element, { nodes, critical = [] }: View): 
     text.textContent = String(i + 1);
     step.append(circle, text);
     box.append(step);
-  });
+  }
 }

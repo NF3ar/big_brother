@@ -12,17 +12,21 @@ export class HeadSource {
   constructor(private readonly root: string) {}
 
   async read(): Promise<Baseline> {
-    if (!(await isInGitRepo(this.root))) return { state: "no-git" };
-    let commit: string;
-    try {
-      commit = (await git(this.root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])).trim();
-    } catch {
-      return { state: "no-commit" };
-    }
+    const commit = await headCommit(this.root);
+    if (commit === undefined) return { state: await isInGitRepo(this.root) ? "no-commit" : "no-git" };
     if (this.cached?.commit !== commit) {
       this.cached = { state: "ready", commit, source: await readCommit(this.root, commit) };
     }
     return this.cached;
+  }
+}
+
+async function headCommit(root: string): Promise<string | undefined> {
+  try {
+    const [isInside, commit] = (await git(root, ["rev-parse", "--is-inside-work-tree", "HEAD^{commit}"])).split("\n");
+    return isInside === "true" ? commit : undefined;
+  } catch {
+    return undefined;
   }
 }
 

@@ -3,20 +3,21 @@ import type { Signature, Visibility } from "../model";
 import { hashText } from "../source";
 import type { ConstructorParameterFact, DesignFacts, FieldFact, MethodFact, TypeFact, TypeRef } from "./analyzer";
 import { basesOf, definitionOf, dottedParts, lineOf, type PythonNames } from "./python";
-import { parametersOf, pythonTypes, walk } from "./pythonTypes";
+import { parametersOf, walk, type PythonTypes } from "./pythonTypes";
 
 const ADDERS = new Set(["append", "add", "insert"]);
 
-export function pythonDesignFacts(root: Node, names: PythonNames): DesignFacts {
+export function pythonDesignFacts(root: Node, types: PythonTypes, names: PythonNames): DesignFacts {
   const facts: DesignFacts = { types: [], functions: [], instances: [], exports: [], constructions: [] };
   const top = root.namedChildren.map((node) => ({ node, definition: definitionOf(node) }));
-  const { refOf, constructed, held, textRef } = pythonTypes(root, names);
+  const { refOf, constructed, held, textRef } = types;
 
   const mentioned = (node: Node | null | undefined): TypeRef[] => {
     if (!node) return [];
-    if (node.type === "string") return textRef(node);
-    const own = node.type === "identifier" || node.type === "attribute" ? refOf(node) : undefined;
-    return own ? [own] : node.type === "attribute" ? [] : node.namedChildren.flatMap(mentioned);
+    const { type } = node;
+    if (type === "string") return textRef(node);
+    const own = type === "identifier" || type === "attribute" ? refOf(node) : undefined;
+    return own ? [own] : type === "attribute" ? [] : node.namedChildren.flatMap(mentioned);
   };
   const typeTextOf = (node: Node | null | undefined) => node?.text.replace(/\s+/g, " ").replace(/^(["'])(.*)\1$/, "$2");
   const signatureOf = (definition: Node, isBound: boolean): Signature => {
@@ -24,8 +25,8 @@ export function pythonDesignFacts(root: Node, names: PythonNames): DesignFacts {
     const takes = parametersOf(definition).map((p) => p.name).slice(isBound ? 1 : 0);
     if (declared) return { takes, ...(!/^(?:None|NoReturn|Never)$/.test(declared) && { gives: declared }) };
     let hasResult = false as boolean;
-    walk(definition.childForFieldName("body")!, (n) => {
-      if (n.type === "return_statement" && n.namedChildren[0] && n.namedChildren[0].type !== "none") hasResult = true;
+    walk(definition.childForFieldName("body")!, (n, type) => {
+      if (type === "return_statement" && n.namedChildren[0] && n.namedChildren[0].type !== "none") hasResult = true;
     });
     return { takes, ...(hasResult && { hasResult }) };
   };
@@ -41,13 +42,13 @@ export function pythonDesignFacts(root: Node, names: PythonNames): DesignFacts {
       else if (node.type === "conditional_expression") [node.namedChildren[0]!, node.namedChildren[2]!].forEach(take);
       else if (["boolean_operator", "parenthesized_expression", "await"].includes(node.type)) node.namedChildren.forEach(take);
     };
-    walk(body, (n) => {
-      if (n.type === "assignment") {
+    walk(body, (n, type) => {
+      if (type === "assignment") {
         const ref = made(n.childForFieldName("right"));
         const left = n.childForFieldName("left")!;
         if (ref && left.type === "identifier") locals.set(left.text, ref);
       }
-      if (n.type === "return_statement" && n.namedChildren[0]) take(n.namedChildren[0]);
+      if (type === "return_statement" && n.namedChildren[0]) take(n.namedChildren[0]);
     });
     return found;
   };
@@ -113,8 +114,8 @@ export function pythonDesignFacts(root: Node, names: PythonNames): DesignFacts {
         });
       }
 
-      walk(methodBody, (n) => {
-        if (n.type !== "assignment") return;
+      walk(methodBody, (n, type) => {
+        if (type !== "assignment") return;
         const target = dottedParts(n.childForFieldName("left")!);
         if (target?.length !== 2) return;
         const [owner, field] = target as [string, string];
@@ -206,8 +207,8 @@ function fieldUse(body: Node, parameters: ReadonlySet<string>): Pick<MethodFact,
     return undefined;
   };
 
-  walk(body, (n) => {
-    if (n.type === "assignment") {
+  walk(body, (n, type) => {
+    if (type === "assignment") {
       const left = n.childForFieldName("left")!;
       const right = n.childForFieldName("right");
       const field = fieldOf(right);
@@ -217,7 +218,7 @@ function fieldUse(body: Node, parameters: ReadonlySet<string>): Pick<MethodFact,
         if (target) addsTo.add(target);
       }
     }
-    if (n.type === "for_statement") {
+    if (type === "for_statement") {
       const item = n.childForFieldName("left")!;
       const field = fieldOf(n.childForFieldName("right"));
       if (field && item.type === "identifier") {
@@ -229,7 +230,7 @@ function fieldUse(body: Node, parameters: ReadonlySet<string>): Pick<MethodFact,
         }
       }
     }
-    if (n.type === "call") {
+    if (type === "call") {
       const callee = n.childForFieldName("function")!;
       if (callee.type !== "attribute") return;
       const owner = callee.childForFieldName("object")!;

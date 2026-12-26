@@ -20,6 +20,7 @@ export class Architecture {
   private readonly builder: GraphBuilder;
   private baselineSource: FileSource | undefined;
   private currentSource: FileSource | undefined;
+  private last: { source: FileSource; snapshot: Snapshot } | undefined;
   private baselineGraph: { commit: string; graph: Graph } | undefined;
 
   constructor(root: string, private readonly analyzers: readonly Analyzer[], onSkipped?: (path: string, reason: string) => void) {
@@ -51,15 +52,30 @@ export class Architecture {
       if (committed) disk.set(path, committed);
     }
     this.currentSource = disk;
+    const commit = baseline.state === "ready" ? baseline.commit : undefined;
+    const { last } = this;
+    if (last && last.snapshot.baseline === baseline.state && last.snapshot.commit === commit && isSameSource(last.source, disk)) return last.snapshot;
+    const snapshot = await this.analyze(disk, baseline);
+    this.last = { source: disk, snapshot };
+    return snapshot;
+  }
+
+  private async analyze(disk: FileSource, baseline: Baseline): Promise<Snapshot> {
+    await this.builder.prepare(disk);
     const current = this.builder.build(disk, true);
     if (baseline.state !== "ready") {
       this.builder.prune([disk]);
       return { graph: current, diff: diffGraphs(current, undefined), baseline: baseline.state };
     }
     if (this.baselineGraph?.commit !== baseline.commit) {
+      await this.builder.prepare(baseline.source);
       this.baselineGraph = { commit: baseline.commit, graph: this.builder.build(baseline.source) };
     }
     this.builder.prune([disk, baseline.source]);
     return { graph: current, diff: diffGraphs(current, this.baselineGraph.graph), baseline: "ready", commit: baseline.commit };
   }
+}
+
+function isSameSource(a: FileSource, b: FileSource): boolean {
+  return a.size === b.size && [...b].every(([path, { hash }]) => a.get(path)?.hash === hash);
 }

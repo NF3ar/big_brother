@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -59,6 +59,52 @@ test("follows a repository from no git to commit, edits and commit again", async
     baseline: "ready", "edit.ts": "unchanged", "keep.ts": "unchanged",
     "renamed.ts": "unchanged", "staged.ts": "unchanged", "untracked.ts": "unchanged",
   });
+});
+
+test("a repository's own config cannot start a program", { skip: process.platform === "win32" }, async (t) => {
+  const p = project(t);
+  const marker = join(p.root, ".git", "started");
+  p.git("init", "-q");
+  p.write("a.ts", "1");
+  p.commit();
+  const hook = join(p.root, ".git", "monitor.sh");
+  writeFileSync(hook, `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 });
+  p.git("config", "core.fsmonitor", hook);
+  p.git("ls-files", "--cached", "--others", "--exclude-standard");
+  assert.ok(existsSync(marker), "plain git starts the program");
+  rmSync(marker);
+  await statuses(new Architecture(p.root, [typescriptAnalyzer]));
+  assert.ok(!existsSync(marker));
+});
+
+test("reuses the snapshot only while the files and the commit stay the same", async (t) => {
+  const p = project(t);
+  p.git("init", "-q");
+  p.write("a.ts", "1");
+  p.write("b.ts", "1");
+  p.commit();
+  const a = new Architecture(p.root, [typescriptAnalyzer]);
+  const first = await a.snapshot();
+  assert.equal(await a.snapshot(), first);
+
+  p.write("a.ts", "2");
+  const edited = await a.snapshot();
+  assert.notEqual(edited, first);
+  assert.equal(edited.diff.components.get("a.ts")?.status, "modified");
+  assert.equal(await a.snapshot(), edited);
+
+  p.commit();
+  const committed = await a.snapshot();
+  assert.equal(committed.diff.components.get("a.ts")?.status, "unchanged");
+
+  p.write("b.ts", "2");
+  await a.snapshot();
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    chmodSync(join(p.root, "b.ts"), 0);
+    assert.equal((await a.snapshot()).diff.components.get("b.ts")?.status, "unchanged");
+  }
+  rmSync(join(p.root, "b.ts"), { force: true });
+  assert.equal((await a.snapshot()).diff.components.get("b.ts")?.status, "deleted");
 });
 
 test("a workspace inside a larger repository sees only its own files", async (t) => {

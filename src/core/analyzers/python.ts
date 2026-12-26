@@ -82,8 +82,9 @@ function factsOf(root: Node): FileFacts {
     }
   };
   const visit = (node: Node, isOwnSelf = true): void => {
-    routes.visit(node, owner);
-    if (node.type === "call") {
+    const { type } = node;
+    routes.visit(node, type, owner);
+    if (type === "call") {
       const callee = node.childForFieldName("function")!;
       refer(callee, isConstructor(callee) ? "instantiates" : "calls");
       const call = isOwnSelf && owner ? memberCall(callee) : undefined;
@@ -95,14 +96,14 @@ function factsOf(root: Node): FileFacts {
       for (const c of channelsOf(node, routes)) channels.push({ ...c, line: lineOf(node), ...(owner && { owner }) });
       const contact = contactOf(node, (name) => scopes.isLocal(name) || symbolNames.has(name) || names.bindings.has(name));
       if (contact) contacts.push({ ...contact, line: lineOf(node), ...(owner && { owner }) });
-    } else if (node.type === "decorator") {
+    } else if (type === "decorator") {
       const target = node.namedChildren[0];
       if (target && target.type !== "call") refer(target, "calls");
-    } else if (node.type === "class_definition") {
+    } else if (type === "class_definition") {
       for (const base of basesOf(node)) refer(base, "inherits");
     }
-    const scope = pythonScope(node);
-    const body = scope && !isComprehension(node) ? node.childForFieldName("body")?.id : undefined;
+    const scope = pythonScope(node, type);
+    const body = scope && !isComprehension(type) ? node.childForFieldName("body")?.id : undefined;
     for (const child of node.namedChildren) {
       const isInside = body === undefined || child.id === body;
       scopes.inside(isInside ? scope : undefined, () => visit(child, isOwnSelf && child.type !== "class_definition"));
@@ -125,7 +126,7 @@ function factsOf(root: Node): FileFacts {
     else visit(node);
   }
   const topLevelHash = hashText(top.filter((t) => !t.definition && t.node.type !== "comment").map((t) => t.node.text).join("\n"));
-  return { symbols, references, localUses, memberCalls, channels, contacts, routing: routes.facts, topLevelHash, design: pythonDesignFacts(root, names), hasSyntaxErrors: root.hasError };
+  return { symbols, references, localUses, memberCalls, channels, contacts, routing: routes.facts, topLevelHash, design: pythonDesignFacts(root, types, names), hasSyntaxErrors: root.hasError };
 }
 
 function addMethods(symbols: SymbolFact[], outer: Node, definition: Node): void {
@@ -214,8 +215,9 @@ export function resolveName(node: Node, { bindings, modules }: PythonNames): { s
 }
 
 export function dottedParts(node: Node): string[] | undefined {
-  if (node.type === "identifier") return [node.text];
-  if (node.type !== "attribute") return undefined;
+  const { type } = node;
+  if (type === "identifier") return [node.text];
+  if (type !== "attribute") return undefined;
   const owner = dottedParts(node.childForFieldName("object")!);
   return owner && [...owner, node.childForFieldName("attribute")!.text];
 }
@@ -226,8 +228,9 @@ export function isConstructor(callee: Node): boolean {
 }
 
 export function definitionOf(node: Node): Node | undefined {
-  const definition = node.type === "decorated_definition" ? node.childForFieldName("definition") : node;
-  return definition && ["class_definition", "function_definition"].includes(definition.type) ? definition : undefined;
+  const { type } = node;
+  if (type === "class_definition" || type === "function_definition") return node;
+  return type === "decorated_definition" ? node.childForFieldName("definition") ?? undefined : undefined;
 }
 
 export function basesOf(classNode: Node): Node[] {

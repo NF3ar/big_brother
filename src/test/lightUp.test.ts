@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
+import { ROLES } from "../core/roles";
 import type { View } from "../core/view";
 import { fadeLabels, lightUp, markBusy, pointAt } from "../webview/lightUp";
+import { addUmlIcons } from "../webview/umlIcons";
 
 test("lights up the selected box and only the arrows that start from it", () => {
   const { window } = new JSDOM(`<svg>
@@ -49,4 +51,19 @@ test("a busy diagram keeps changed arrows apart, and pointing at a box finds its
   assert.deepEqual(having("pointed"), []);
   markBusy(diagram, { kind: "structure", nodes, edges: edges.slice(0, 5) } as unknown as View);
   assert.ok(!diagram.classList.contains("busy"));
+});
+
+test("folders get a solid tab and files get an icon, also when changed", (t) => {
+  const { window } = new JSDOM(`<svg>${[0, 1, 2].map((i) => `<g class="node" data-id="n${i}"><rect></rect></g>`).join("")}</svg>`);
+  Object.assign(window.SVGElement.prototype, { getBBox: () => ({ x: 0, y: 0, width: 100, height: 40 }) });
+  const known = globalThis.document;
+  globalThis.document = window.document;
+  t.after(() => (globalThis.document = known));
+  const svg = window.document.querySelector("svg")!;
+  const nodes = [{ key: "a", role: "folder", status: "unchanged" }, { key: "b", role: "testFolder", status: "modified" }, { key: "c", role: "python", status: "unchanged" }];
+  addUmlIcons(svg, { kind: "architecture", nodes, edges: [] } as unknown as View);
+  const boxes = [...svg.querySelectorAll(".node")];
+  assert.deepEqual(boxes.map((b) => b.querySelectorAll(".uml-tab").length), [1, 1, 0]);
+  assert.deepEqual(boxes.map((b) => b.querySelectorAll(".uml-icon").length), [0, 0, 1]);
+  assert.ok(boxes[1]!.querySelector(".uml-tab")!.getAttribute("style")!.includes(ROLES.testFolder.color));
 });

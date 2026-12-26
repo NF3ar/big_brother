@@ -1,5 +1,6 @@
+import { append } from "./collections";
 import { ROOT, type ChangeStatus } from "./model";
-import { folderRole, ROLES, type Role } from "./roles";
+import { folderRole, isFolderRole, ROLES, type Role } from "./roles";
 import type { EdgeLine, View, ViewEdge, ViewNode } from "./view";
 
 type Changed = Exclude<ChangeStatus, "unchanged">;
@@ -33,7 +34,7 @@ export function toMermaid(view: View, focus?: ReadonlySet<string>): string {
   const lines = [`flowchart ${view.kind === "flowchart" || (view.kind === "structure" && !isWide(view)) ? "TD" : "LR"}`];
 
   const groups = new Map<string | undefined, ViewNode[]>();
-  for (const n of view.nodes) groups.set(n.group, [...(groups.get(n.group) ?? []), n]);
+  for (const n of view.nodes) append(groups, n.group, n);
   let groupIndex = 0;
   for (const [group, nodes] of groups) {
     const declarations = nodes.map((n) => {
@@ -58,7 +59,7 @@ export function toMermaid(view: View, focus?: ReadonlySet<string>): string {
     const arrow = e.line === "twoWay" ? (isDashed ? "-.-" : "---") : isDashed ? "-.->" : "-->";
     const text = edgeText(e);
     lines.push(`  ${ids.get(e.from)} ${arrow}${text || e.label === undefined ? `|"${escapeLabel(text)}"|` : ""} ${ids.get(e.to)}`);
-    edgesByLook.set(look, [...(edgesByLook.get(look) ?? []), i]);
+    append(edgesByLook, look, i);
   });
 
   const dimmedNodes = focus ? view.nodes.filter((n) => !focus.has(n.key)).map((n) => ids.get(n.key)) : [];
@@ -134,9 +135,9 @@ function toClassDiagram(view: View): string {
 
 function roleStyles(view: View, ids: ReadonlyMap<string, string>): string[] {
   const byRole = new Map<Role, string[]>();
-  for (const n of view.nodes) if (n.role && !n.isPlanned) byRole.set(n.role, [...(byRole.get(n.role) ?? []), ids.get(n.key)!]);
+  for (const n of view.nodes) if (n.role && !n.isPlanned) append(byRole, n.role, ids.get(n.key)!);
   return [...byRole].flatMap(([role, members]) => [
-    `  classDef role_${role} stroke:${ROLES[role].color},stroke-width:2px`,
+    `  classDef role_${role} stroke:${ROLES[role].color},stroke-width:2px${isFolderRole(role) ? ",font-weight:bold" : ""}`,
     view.kind === "classes" ? `  cssClass "${members.join(",")}" role_${role}` : `  class ${members.join(",")} role_${role}`,
   ]);
 }

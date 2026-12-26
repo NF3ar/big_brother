@@ -3,13 +3,13 @@ import { hashText } from "../source";
 import type { ConstructorParameterFact, DesignFacts, ExportFact, FieldFact, MethodFact, TypeFact, TypeRef } from "./analyzer";
 import type { Signature, Visibility } from "../model";
 import type { Binding } from "./typescript";
-import { typeReader } from "./typescriptTypes";
+import type { TypeReader } from "./typescriptTypes";
 
 type Callable = ts.MethodDeclaration | ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression;
 
-export function designFacts(file: ts.SourceFile, bindings: ReadonlyMap<string, Binding>): DesignFacts {
+export function designFacts(file: ts.SourceFile, bindings: ReadonlyMap<string, Binding>, types: TypeReader): DesignFacts {
   const facts: DesignFacts = { types: [], functions: [], instances: [], exports: [], constructions: [] };
-  const { localTypes, refOf, constructed, heldType } = typeReader(file, bindings);
+  const { localTypes, refOf, constructed, heldType } = types;
 
   const lineOf = (node: ts.Node) => file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1;
   const hashOf = (node: ts.Node) => hashText(node.getText(file));

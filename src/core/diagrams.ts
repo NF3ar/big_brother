@@ -1,3 +1,4 @@
+import { append } from "./collections";
 import { combineStatus } from "./diff";
 import type { Flow } from "./flow/flow";
 import { externalOf, pathOf, ROOT, symbolId, type ChangeStatus, type Component, type GraphDiff, type Visibility } from "./model";
@@ -38,8 +39,7 @@ function finish(kind: DiagramKind, diff: GraphDiff, options: ViewOptions, plans:
 function bundle(links: Iterable<Link>): ViewEdge[] {
   const bundles = new Map<string, Link[]>();
   for (const l of links) {
-    const key = JSON.stringify([l.from, l.to, l.line]);
-    bundles.set(key, [...(bundles.get(key) ?? []), l]);
+    append(bundles, JSON.stringify([l.from, l.to, l.line]), l);
   }
   return [...bundles.values()].map((group): ViewEdge => {
     const { from, to, line } = group[0]!;
@@ -165,7 +165,7 @@ function couples({ signature }: Component): string | undefined {
 function depths(keys: readonly string[], links: readonly Link[]): Map<string, number> {
   const called = new Set(links.map((l) => l.to));
   const next = new Map<string, string[]>();
-  for (const l of links) next.set(l.from, [...(next.get(l.from) ?? []), l.to]);
+  for (const l of links) append(next, l.from, l.to);
   const found = new Map<string, number>();
   let level = keys.filter((k) => !called.has(k));
   for (let depth = 0; level.length > 0; depth++) {
@@ -224,7 +224,7 @@ export function buildDataFlowView(diff: GraphDiff, options: ViewOptions, plans: 
     if (!isWhole) continue;
     const isRest = inFile && c.kind !== "function" && c.kind !== "method" && (c.kind === "file" || showMethods) && c.status === "modified" && !diff.ownChanges.has(c.id);
     const { key } = placeOf(c.id);
-    if (places.has(key)) statuses.set(key, [...(statuses.get(key) ?? []), isRest ? "unchanged" : c.kind === "method" && !showMethods ? diff.components.get(c.parent!)?.status ?? c.status : c.status]);
+    if (places.has(key)) append(statuses, key, isRest ? "unchanged" : c.kind === "method" && !showMethods ? diff.components.get(c.parent!)?.status ?? c.status : c.status);
   }
   for (const [key] of places) {
     if (!externalOf(key)) continue;

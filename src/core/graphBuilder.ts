@@ -1,6 +1,7 @@
 import type { Analyzer, ContactFact, FileFacts } from "./analyzers/analyzer";
+import { append } from "./collections";
 import { Members } from "./members";
-import { externalId, relationKey, symbolId, type Graph, type Relation } from "./model";
+import { baseName, externalId, relationKey, symbolId, type Graph, type Relation } from "./model";
 import { outlineOf } from "./outline";
 import { externalPackage, fileDirection } from "./packages";
 import { findDeclaration, type LinkedFile } from "./exports";
@@ -8,11 +9,25 @@ import { detectPatterns } from "./patterns";
 import { findRoutes } from "./routes";
 import type { FileSource } from "./source";
 
+const TURN_MS = 50;
+
 export class GraphBuilder {
   private cache = new Map<string, FileFacts>();
   private lastGood = new Map<string, FileFacts>();
 
   constructor(private readonly analyzers: readonly Analyzer[]) {}
+
+  async prepare(source: FileSource): Promise<void> {
+    let turnEnds = performance.now() + TURN_MS;
+    for (const [path, { text, hash }] of source) {
+      const analyzer = this.analyzers.find((a) => a.handles(path));
+      if (!analyzer) continue;
+      this.factsFor(analyzer, path, text, hash);
+      if (performance.now() < turnEnds) continue;
+      await new Promise((resolve) => setTimeout(resolve));
+      turnEnds = performance.now() + TURN_MS;
+    }
+  }
 
   build(source: FileSource, live = false): Graph {
     const graph: Graph = { components: new Map(), relations: new Map(), uses: new Map(), patterns: new Map(), holdings: new Map(), flows: new Map() };
@@ -37,7 +52,7 @@ export class GraphBuilder {
       files.set(path, { path, facts, resolve });
 
       graph.components.set(path, {
-        id: path, kind: "file", name: path.slice(path.lastIndexOf("/") + 1), path, line: 1, hash,
+        id: path, kind: "file", name: baseName(path), path, line: 1, hash,
         ownHash: facts.topLevelHash,
         ...(current.hasSyntaxErrors && { stale: true }),
         ...(current.failed && { failed: true }),
@@ -78,11 +93,13 @@ export class GraphBuilder {
       const key = relationKey(relation);
       if (!map.has(key)) map.set(key, relation);
     };
-    const idOf = (path: string, ...names: (string | undefined)[]) =>
-      names.filter((n) => n !== undefined).map((n) => symbolId(path, n)).find((id) => graph.components.has(id)) ?? path;
+    const idOf = (path: string, name: string | undefined) => {
+      const id = name === undefined ? path : symbolId(path, name);
+      return graph.components.has(id) ? id : path;
+    };
     const receivers = new Map<string, { path: string; owner?: string }[]>();
     const flow = (from: string, to: string, data: string | undefined, isOneWay = true) => {
-      if (from !== to) graph.flows.set(JSON.stringify([from, to, data ?? "", isOneWay]), { from, to, isOneWay, ...(data && { data }) });
+      if (from !== to) graph.flows.set(`${from}\0${to}\0${data ?? ""}\0${isOneWay}`, { from, to, isOneWay, ...(data && { data }) });
     };
     const exchange = (from: string, to: string, signature = graph.components.get(to)?.signature) => {
       if (signature && signature.takes.length > 0) flow(from, to, signature.takes.join(", "));
@@ -95,26 +112,25 @@ export class GraphBuilder {
       else flow(from, outside, c.data, c.direction === "out");
     };
 
-    const listen = (key: string, place: { path: string; owner?: string }) =>
-      receivers.set(key, [...(receivers.get(key) ?? []), place]);
     for (const { path, facts } of files.values()) {
       for (const c of facts.channels) {
         if (c.role !== "receive") continue;
-        listen(`${c.kind} ${c.name}`, { path, ...(c.owner && { owner: c.owner }) });
+        append(receivers, `${c.kind} ${c.name}`, { path, ...(c.owner && { owner: c.owner }) });
       }
     }
     const routes = findRoutes(files);
-    for (const { name, ...place } of routes.served) listen(`http ${name}`, place);
+    for (const { name, ...place } of routes.served) append(receivers, `http ${name}`, place);
 
     const reached = new Set<string>();
     const members = new Members(files, graph.components);
     const isDeclared = (path: string, name: string) => graph.components.has(symbolId(path, name));
     for (const file of files.values()) {
       const { path, facts, resolve } = file;
+      const usedSpecifiers = new Set(facts.references.filter((r) => r.kind !== "imports").map((r) => r.specifier));
       for (const r of facts.references) {
         const target = resolve(r.specifier);
         const outside = target === undefined ? externalPackage(r.specifier) : undefined;
-        if (outside && (r.kind !== "imports" || !facts.references.some((x) => x.specifier === r.specifier && x.kind !== "imports"))) {
+        if (outside && (r.kind !== "imports" || !usedSpecifiers.has(r.specifier))) {
           const direction = outside.name === "Files" ? fileDirection([r.symbol, r.member, r.method]) : undefined;
           contact({ ...outside, ...(direction && { direction }) }, idOf(path, r.owner));
         }
@@ -152,7 +168,7 @@ export class GraphBuilder {
       for (const t of facts.design.types) {
         const from = symbolId(path, t.name);
         for (const { field, to, isCreated } of members.held({ path, name: t.name })) {
-          if (graph.components.has(from)) graph.holdings.set(JSON.stringify([from, to, field]), { from, to, field, isCreated });
+          if (graph.components.has(from)) graph.holdings.set(`${from}\0${to}\0${field}`, { from, to, field, isCreated });
         }
       }
       for (const c of facts.channels) {
