@@ -10,6 +10,8 @@ import { editPlanBlock, isDescribed, isSlug, newPlanText, parsePlan, projectPath
 import { promptFor } from "../core/plans/prompt";
 import { sourceFrom } from "../core/source";
 import { buildView } from "../core/view";
+import { PlanList } from "../webview/planList";
+import type { WebviewMessage } from "../webview/protocol";
 
 const build = (files: Record<string, string>) => new GraphBuilder([typescriptAnalyzer]).build(sourceFrom(files));
 const edit = (text: string, change: PlanEdit) => {
@@ -145,4 +147,22 @@ test("the prompt is safe inside double quotes and refuses anything but a slug", 
   assert.equal(promptFor("mail"), "Read .big-brother/plans/mail.md and build what it describes.");
   assert.doesNotMatch(promptFor("mail"), /["'$`\\!]/);
   assert.throws(() => promptFor('x"; rm'));
+});
+
+test("a plan can be delegated from the list until it is done", () => {
+  const { window } = new JSDOM('<section id="plans"></section>');
+  window.Element.prototype.scrollIntoView = () => undefined;
+  Object.assign(globalThis, { window, document: window.document });
+  const root = window.document.querySelector<HTMLElement>("#plans")!;
+  const sent: WebviewMessage[] = [];
+  const list = new PlanList(root, (message) => sent.push(message));
+  const button = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Delegate to agent");
+  const show = (status: Plan["status"]) =>
+    list.show([{ slug: "mail", plan: plan({ status }), check: checkPlan(plan({ status }), build({})) }]);
+  show("draft");
+  list.select("mail");
+  button()!.click();
+  assert.deepEqual(sent, [{ type: "plan", action: "delegate", slug: "mail" }]);
+  show("done");
+  assert.equal(button(), undefined);
 });

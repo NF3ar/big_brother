@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { relative, sep } from "node:path";
+import { basename, relative, sep } from "node:path";
 import * as vscode from "vscode";
 import { checkPlan } from "../core/plans/check";
 import { PLANS_FOLDER, type PlanFile } from "../core/plans/planFile";
@@ -90,6 +90,19 @@ export class ArchitecturePanel {
 
   refresh(): void {
     this.scheduler.request(0);
+  }
+
+  async delegate(uri: vscode.Uri): Promise<void> {
+    if (!this.snapshot) {
+      void vscode.window.showInformationMessage("Big Brother is still reading the project. Try again when the diagram appears.");
+      return;
+    }
+    const slug = basename(uri.fsPath, ".md");
+    if (uri.fsPath !== vscode.Uri.joinPath(this.folder.uri, PLANS_FOLDER, `${slug}.md`).fsPath) {
+      void vscode.window.showWarningMessage(`This plan does not belong to ${this.folder.name}, the project in the diagram.`);
+      return;
+    }
+    await this.changePlan({ type: "plan", action: "delegate", slug });
   }
 
   dispose(): void {

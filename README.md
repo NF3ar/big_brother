@@ -83,7 +83,7 @@ If the icon or command does nothing or is missing, check that you have trusted t
 1. In **Graph**, choose **New module**, click where it should go, and give it a name and folder. For existing code, click it and choose **Describe a change**.
 2. Hover over a dot and drag from the purple handle to another dot. The arrow means "this uses that".
 3. Describe what you need in the text file that opens.
-4. In the **Plans** list, choose **Build with Claude Code** to start it in a terminal, or **Copy prompt** for any other agent. The button needs the `claude` command.
+4. Choose **Delegate to Agent** at the top of that file, or **Delegate to agent** in the **Plans** list. Then pick **Claude Code** to start it in a terminal, which needs the `claude` command, or **Another agent** to copy the prompt.
 5. Follow the progress, and choose **Mark done** when you are happy.
 
 Plans are Markdown files in `.big-brother/plans/` inside the watched project. You can edit and commit them. An agent will follow whatever a plan says, so read plans from other people before you build them.
@@ -92,7 +92,7 @@ Plans are Markdown files in `.big-brother/plans/` inside the watched project. Yo
 
 Big Brother analyzes your code on your computer. It makes no network requests and uses no AI. It writes to the watched project only in `.big-brother/`, and only when you create or change a plan.
 
-**Build with Claude Code** starts a separate program, which has its own permissions and sends data to its own service.
+Delegating to **Claude Code** starts a separate program, which has its own permissions and sends data to its own service.
 
 ## Limitations
 
